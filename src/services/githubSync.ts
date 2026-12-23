@@ -183,6 +183,7 @@ function mergeProgress(remote: PackProgress | undefined, local: PackProgress | u
       masteredFlashcardIds: [],
       reviewFlashcardIds: [],
       wrongQuestionIds: [],
+      masteredQuestionIds: [],
       bestScorePercent: 0,
       attempts: [],
     };
@@ -192,6 +193,10 @@ function mergeProgress(remote: PackProgress | undefined, local: PackProgress | u
   const mastered = uniqueStrings(r.masteredFlashcardIds || [], l.masteredFlashcardIds || []);
   const review = uniqueStrings(r.reviewFlashcardIds || [], l.reviewFlashcardIds || []).filter(
     (id) => !mastered.includes(id)
+  );
+  const masteredQuestions = uniqueStrings(
+    r.masteredQuestionIds || [],
+    l.masteredQuestionIds || []
   );
   const attemptsMap = new Map<string, PackProgress['attempts'][number]>();
   for (const att of [...(r.attempts || []), ...(l.attempts || [])]) {
@@ -211,6 +216,7 @@ function mergeProgress(remote: PackProgress | undefined, local: PackProgress | u
     masteredFlashcardIds: mastered,
     reviewFlashcardIds: review,
     wrongQuestionIds,
+    masteredQuestionIds: masteredQuestions,
     bestScorePercent: Math.max(r.bestScorePercent || 0, l.bestScorePercent || 0),
     attempts: attempts.slice(0, 50),
     lastStudiedAt,

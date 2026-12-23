@@ -52,7 +52,7 @@ export interface StudyPack {
   quizzes: QuizQuestion[];
 }
 
-export type QuizMode = 'practice' | 'exam' | 'mistakes';
+export type QuizMode = 'practice' | 'unmastered' | 'exam' | 'mistakes';
 
 export interface QuizAttempt {
   id: string;
@@ -70,6 +70,7 @@ export interface PackProgress {
   masteredFlashcardIds: string[];
   reviewFlashcardIds: string[];
   wrongQuestionIds: string[];
+  masteredQuestionIds?: string[];
   bestScorePercent: number;
   attempts: QuizAttempt[];
   lastStudiedAt?: string;

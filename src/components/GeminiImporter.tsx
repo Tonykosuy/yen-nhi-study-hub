@@ -2,24 +2,29 @@ import { useMemo, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
+  ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   ClipboardPaste,
   ExternalLink,
-  Layers,
-  BookOpen,
   GitBranch,
-  Target,
+  Layers,
   Sparkles,
-  ChevronDown,
-  ChevronUp,
-  ArrowRight,
+  Target,
 } from 'lucide-react';
 import { assetUrl, STICKERS } from '../data/memories';
 import { THEME_OPTIONS, THEME_STYLES } from '../data/themes';
 import { parseGeminiOutput } from '../utils/geminiParser';
-import { buildGeminiPrompt, GEMINI_FIX_PROMPT } from '../utils/geminiPrompt';
+import {
+  buildGeminiPrompt,
+  GEMINI_FIX_PROMPT,
+  type QuestionMode,
+  type StudyGoal,
+} from '../utils/geminiPrompt';
 import type { StudyPack, ThemeColor } from '../types/study';
 
 interface GeminiImporterProps {
@@ -34,10 +39,48 @@ function countMindMapNodes(node: StudyPack['mindMap']): number {
   return total;
 }
 
+const STUDY_GOALS: {
+  id: StudyGoal;
+  emoji: string;
+  label: string;
+  desc: string;
+  activeClass: string;
+}[] = [
+  {
+    id: 'cram',
+    emoji: '⚡',
+    label: 'Ôn gấp',
+    desc: 'Siêu cô đọng, từ khóa dễ trúng tủ & mẹo nhớ nhanh trước giờ thi.',
+    activeClass: 'border-amber-400 bg-amber-50/90 shadow-sm',
+  },
+  {
+    id: 'focused',
+    emoji: '🎯',
+    label: 'Ôn trọng tâm',
+    desc: 'Cân bằng lý thuyết & vận dụng, phân biệt khái niệm dễ nhầm.',
+    activeClass: 'border-pink-400 bg-pink-50/90 shadow-sm',
+  },
+  {
+    id: 'deep',
+    emoji: '📚',
+    label: 'Ôn vững sâu rộng',
+    desc: 'Bao phủ toàn bộ tài liệu, phân tích sâu & ví dụ thực tế đầy đủ.',
+    activeClass: 'border-violet-400 bg-violet-50/90 shadow-sm',
+  },
+];
+
+const COUNT_PRESETS = [10, 20, 30, 50, 100];
+
 export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
   const [subjectHint, setSubjectHint] = useState('');
-  const [questionCount, setQuestionCount] = useState(15);
+  const [studyGoal, setStudyGoal] = useState<StudyGoal>('focused');
+  const [questionMode, setQuestionMode] = useState<QuestionMode>('custom');
+  const [questionCount, setQuestionCount] = useState(20);
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [includeMindMap, setIncludeMindMap] = useState(true);
+  const [includeFlashcards, setIncludeFlashcards] = useState(true);
+  const [detailedExplanations, setDetailedExplanations] = useState(true);
+
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedFix, setCopiedFix] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
@@ -48,8 +91,27 @@ export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
   const [themeOverride, setThemeOverride] = useState<ThemeColor | null>(null);
 
   const promptText = useMemo(
-    () => buildGeminiPrompt({ subjectHint, questionCount, difficulty }),
-    [subjectHint, questionCount, difficulty]
+    () =>
+      buildGeminiPrompt({
+        subjectHint,
+        studyGoal,
+        questionMode,
+        questionCount,
+        difficulty,
+        includeMindMap,
+        includeFlashcards,
+        detailedExplanations,
+      }),
+    [
+      subjectHint,
+      studyGoal,
+      questionMode,
+      questionCount,
+      difficulty,
+      includeMindMap,
+      includeFlashcards,
+      detailedExplanations,
+    ]
   );
 
   const parseResult = useMemo(() => {
@@ -106,6 +168,8 @@ export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
   const activeTheme: ThemeColor =
     themeOverride || (parseResult?.ok ? parseResult.pack.colorTheme : 'pink');
 
+  const activeGoalLabel = STUDY_GOALS.find((g) => g.id === studyGoal)?.label || 'Ôn trọng tâm';
+
   return (
     <div className="space-y-6 pb-24 md:pb-12 max-w-4xl mx-auto">
       {/* Header Banner */}
@@ -118,60 +182,73 @@ export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
         <div className="text-center sm:text-left space-y-1.5">
           <div className="inline-flex items-center gap-1.5 bg-pink-100 text-pink-700 text-xs font-bold px-3 py-1 rounded-full">
             <Sparkles className="w-3.5 h-3.5" />
-            Biến tài liệu dài thành bài học cute trong 30 giây
+            Tinh chỉnh thông minh theo mục tiêu ôn tập
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-rose-900">
             Tạo bài ôn tập cùng Google Gemini
           </h1>
           <p className="text-sm text-rose-700/80">
-            Em bé chỉ cần: <strong>Copy form mẫu</strong> → dán kèm tài liệu vào{' '}
-            <strong>Google Gemini</strong> → copy kết quả dán về đây là web tự tạo lý thuyết, sơ đồ tư duy, flashcard và quiz trộn đề luôn!
+            Chọn kiểu ôn (<strong>Ôn gấp / Trọng tâm / Vững sâu</strong>), số câu hỏi muốn tạo (hoặc xuất trọn bộ file) → <strong>Copy form mẫu</strong> gửi vào Gemini → dán kết quả về đây là xong!
           </p>
         </div>
       </div>
 
       {/* Step 1: Copy Form Mẫu */}
-      <section className="cute-card p-6 space-y-5">
+      <section className="cute-card p-5 sm:p-6 space-y-5">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-full bg-gradient-to-br from-pink-400 to-rose-400 text-white font-display font-bold flex items-center justify-center shadow-sm shrink-0">
             1
           </div>
           <div>
             <h2 className="font-display text-xl font-bold text-rose-900">
-              Copy form mẫu gửi cho Google Gemini
+              Cấu hình form mẫu thông minh cho Gemini
             </h2>
             <p className="text-xs text-rose-600/80">
-              Có thể tùy chỉnh môn học, số câu hỏi & độ khó trước khi copy nhé!
+              Mọi tinh chỉnh bên dưới sẽ tự động cập nhật trực tiếp vào nội dung prompt!
             </p>
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-4">
+        {/* Study Goal Selector */}
+        <div className="space-y-2">
+          <label className="text-xs font-bold text-rose-800 block">
+            Mục tiêu ôn tập của em bé hôm nay:
+          </label>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {STUDY_GOALS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setStudyGoal(g.id)}
+                className={`cute-btn p-4 rounded-2xl border-2 text-left cursor-pointer transition-all ${
+                  studyGoal === g.id
+                    ? g.activeClass
+                    : 'border-pink-100 bg-white hover:bg-pink-50/40'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-xl">{g.emoji}</span>
+                  <span className="font-display font-bold text-rose-900 text-sm">{g.label}</span>
+                </div>
+                <p className="text-[11px] text-rose-700/80 leading-snug">{g.desc}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Subject & Difficulty */}
+        <div className="grid sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-rose-700">
-              Tên môn học (không bắt buộc)
+              Tên môn học / chủ đề (không bắt buộc)
             </label>
             <input
               type="text"
               value={subjectHint}
               onChange={(e) => setSubjectHint(e.target.value)}
-              placeholder="Vd: Kinh tế vi mô, Tâm lý..."
+              placeholder="Vd: Triết học Mác-Lênin, Kinh tế vi mô..."
               className="w-full px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-rose-700">Số câu trắc nghiệm</label>
-            <select
-              value={questionCount}
-              onChange={(e) => setQuestionCount(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900 cursor-pointer"
-            >
-              <option value={10}>10 câu (nhanh gọn)</option>
-              <option value={15}>15 câu (vừa xinh ✨)</option>
-              <option value={20}>20 câu (ôn chắc)</option>
-              <option value={30}>30 câu (tổng ôn thi)</option>
-            </select>
           </div>
 
           <div className="space-y-1.5">
@@ -186,6 +263,124 @@ export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
               <option value="hard">Nâng cao (có bẫy tình huống)</option>
             </select>
           </div>
+        </div>
+
+        {/* Question Mode & Custom Count */}
+        <div className="space-y-3 rounded-2xl bg-rose-50/50 border border-pink-100 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-bold text-rose-800">Số lượng câu hỏi trắc nghiệm:</label>
+            <div className="inline-flex rounded-full bg-white p-1 border border-pink-200 gap-1">
+              <button
+                type="button"
+                onClick={() => setQuestionMode('custom')}
+                className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-all ${
+                  questionMode === 'custom'
+                    ? 'bg-rose-500 text-white shadow-sm'
+                    : 'text-rose-700 hover:bg-pink-50'
+                }`}
+              >
+                Tự chọn số câu
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuestionMode('all_from_doc')}
+                className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-all ${
+                  questionMode === 'all_from_doc'
+                    ? 'bg-violet-500 text-white shadow-sm'
+                    : 'text-violet-700 hover:bg-violet-50'
+                }`}
+              >
+                Giữ toàn bộ câu trong file
+              </button>
+            </div>
+          </div>
+
+          {questionMode === 'custom' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {COUNT_PRESETS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setQuestionCount(n)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer border transition-all ${
+                    questionCount === n
+                      ? 'bg-pink-500 text-white border-pink-500'
+                      : 'bg-white text-rose-700 border-pink-200 hover:bg-pink-50'
+                  }`}
+                >
+                  {n} câu
+                </button>
+              ))}
+              <div className="inline-flex items-center gap-1.5 bg-white border-2 border-pink-200 rounded-full px-3 py-1">
+                <span className="text-[11px] font-semibold text-rose-600">Tùy ý (5–300):</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={questionCount}
+                  onChange={(e) => {
+                    const num = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(num)) setQuestionCount(Math.min(300, Math.max(5, num)));
+                  }}
+                  className="w-14 text-xs font-bold text-rose-900 bg-transparent focus:outline-none text-center"
+                />
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-violet-800/85 bg-violet-50/80 border border-violet-200 rounded-xl px-3 py-2">
+              ✨ Form sẽ dặn Gemini trích xuất <strong>100% toàn bộ câu hỏi</strong> trong tài liệu/PDF không cắt bớt (rất hợp cho đề cương 50–300+ câu — nếu file quá dài, Gemini có thể chia thành nhiều phần để gửi lần lượt).
+            </p>
+          )}
+        </div>
+
+        {/* Extra Content Toggles */}
+        <div className="grid sm:grid-cols-3 gap-2.5">
+          <label className="flex items-center gap-2.5 bg-violet-50/60 border border-violet-100 rounded-2xl px-3.5 py-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeMindMap}
+              onChange={(e) => setIncludeMindMap(e.target.checked)}
+              className="w-4 h-4 accent-violet-500 cursor-pointer"
+            />
+            <span className="text-xs font-bold text-rose-900">🗺️ Kèm Sơ đồ tư duy</span>
+          </label>
+          <label className="flex items-center gap-2.5 bg-amber-50/60 border border-amber-100 rounded-2xl px-3.5 py-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeFlashcards}
+              onChange={(e) => setIncludeFlashcards(e.target.checked)}
+              className="w-4 h-4 accent-amber-500 cursor-pointer"
+            />
+            <span className="text-xs font-bold text-rose-900">🃏 Kèm Flashcard nhớ nhanh</span>
+          </label>
+          <label className="flex items-center gap-2.5 bg-emerald-50/60 border border-emerald-100 rounded-2xl px-3.5 py-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={detailedExplanations}
+              onChange={(e) => setDetailedExplanations(e.target.checked)}
+              className="w-4 h-4 accent-emerald-500 cursor-pointer"
+            />
+            <span className="text-xs font-bold text-rose-900">💡 Giải thích chi tiết từng câu</span>
+          </label>
+        </div>
+
+        {/* Quick Live Summary Pill */}
+        <div className="text-[11px] font-semibold text-rose-700 bg-white border border-pink-100 rounded-xl px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>
+            Đang chọn: <strong>{activeGoalLabel}</strong>
+          </span>
+          <span>•</span>
+          <span>
+            <strong>
+              {questionMode === 'all_from_doc' ? 'Toàn bộ câu trong file' : `${questionCount} câu`}
+            </strong>
+          </span>
+          <span>•</span>
+          <span>
+            {includeMindMap ? '✅ Mind Map' : '⊘ Không Mind Map'} |{' '}
+            {includeFlashcards ? '✅ Flashcard' : '⊘ Không Flashcard'} |{' '}
+            {detailedExplanations ? '✅ Giải thích sâu' : '⊘ Giải thích ngắn'}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -235,7 +430,7 @@ export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
         </div>
 
         {showPromptPreview && (
-          <pre className="text-xs bg-rose-50/70 border border-pink-200 rounded-2xl p-4 overflow-x-auto max-h-64 whitespace-pre-wrap text-rose-900/85 font-sans leading-relaxed">
+          <pre className="text-xs bg-rose-50/70 border border-pink-200 rounded-2xl p-4 overflow-x-auto max-h-72 whitespace-pre-wrap text-rose-900/85 font-sans leading-relaxed">
             {promptText}
           </pre>
         )}
@@ -306,7 +501,11 @@ export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
               onClick={handleCopyFixPrompt}
               className="cute-btn inline-flex items-center gap-1.5 bg-white hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer"
             >
-              {copiedFix ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+              {copiedFix ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <ClipboardCopy className="w-3.5 h-3.5" />
+              )}
               {copiedFix ? 'Đã copy câu nhắc sửa!' : 'Copy câu nhắc Gemini sửa JSON'}
             </button>
           </div>

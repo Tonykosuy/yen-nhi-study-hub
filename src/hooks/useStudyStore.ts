@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SAMPLE_STUDY_PACK } from '../data/samplePack';
+import { TRIET_HOC_PACK, TRIET_HOC_PACK_ID } from '../data/trietHocPack';
 import {
   isConfigValid,
   mergeAppData,
@@ -242,7 +243,7 @@ function createInitialData(): AppData {
       best: 1,
       lastStudyDate: todayKey(),
     },
-    packs: [SAMPLE_STUDY_PACK],
+    packs: [TRIET_HOC_PACK, SAMPLE_STUDY_PACK],
     progress: {},
     studyLogs: {},
     wellness: {
@@ -272,11 +273,21 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
       ? '2026-11-16'
       : parsed.coupleMeta.anniversaryDate;
 
+  const rawPacks = Array.isArray(parsed.packs) ? parsed.packs : base.packs;
+  const hasTrietHoc = rawPacks.some((p) => p && p.id === TRIET_HOC_PACK_ID);
+  const packs = hasTrietHoc
+    ? rawPacks.map((p) =>
+        p && p.id === TRIET_HOC_PACK_ID && (p.quizzes?.length || 0) < TRIET_HOC_PACK.quizzes.length
+          ? TRIET_HOC_PACK
+          : p
+      )
+    : [TRIET_HOC_PACK, ...rawPacks];
+
   return {
     version: 1,
     updatedAt: parsed.updatedAt || base.updatedAt,
     streak: parsed.streak || base.streak,
-    packs: Array.isArray(parsed.packs) ? parsed.packs : base.packs,
+    packs,
     progress: parsed.progress || {},
     studyLogs: parsed.studyLogs || {},
     wellness: parsed.wellness || base.wellness,
@@ -345,6 +356,7 @@ function emptyProgress(): PackProgress {
     masteredFlashcardIds: [],
     reviewFlashcardIds: [],
     wrongQuestionIds: [],
+    masteredQuestionIds: [],
     bestScorePercent: 0,
     attempts: [],
   };
@@ -631,7 +643,11 @@ export function useStudyStore() {
         const cur = prev.progress[attempt.packId] || emptyProgress();
         const scorePct = attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
         const wrongSet = new Set(cur.wrongQuestionIds);
-        for (const id of answeredCorrectIds) wrongSet.delete(id);
+        const masteredSet = new Set(cur.masteredQuestionIds || []);
+        for (const id of answeredCorrectIds) {
+          wrongSet.delete(id);
+          masteredSet.add(id);
+        }
         for (const id of attempt.wrongQuestionIds) wrongSet.add(id);
 
         return {
@@ -642,6 +658,7 @@ export function useStudyStore() {
               ...cur,
               bestScorePercent: Math.max(cur.bestScorePercent || 0, scorePct),
               wrongQuestionIds: Array.from(wrongSet),
+              masteredQuestionIds: Array.from(masteredSet),
               attempts: [attempt, ...cur.attempts].slice(0, 40),
               lastStudiedAt: new Date().toISOString(),
             },
