@@ -131,7 +131,7 @@ export function CoupleChat({
             <div className="w-11 h-11 rounded-full bg-white border-2 border-pink-200 p-0.5 shadow-sm overflow-hidden shrink-0">
               <img
                 src={assetUrl(STICKERS.hug)}
-                alt="A.Phúc và B.Nhi"
+                alt="Phúc và Nhi"
                 className="w-full h-full object-contain"
               />
             </div>
@@ -140,7 +140,7 @@ export function CoupleChat({
                 Góc Nhắn Tin Riêng 💖
               </h1>
               <p className="text-[11px] font-medium text-rose-600/85">
-                A.Phúc 💙 ↔ B.Nhi 💖 • Gửi ảnh, sticker & lời thương
+                Phúc 💙 ↔ Nhi 💖 • Gửi ảnh, sticker & lời thương
               </p>
             </div>
           </div>
@@ -156,7 +156,7 @@ export function CoupleChat({
               }`}
               title="Bấm để chuyển người gửi tin"
             >
-              {role === 'nhi' ? '💖 B.Nhi' : '💙 A.Phúc'}
+              {role === 'nhi' ? '💖 Nhi' : '💙 Phúc'}
             </button>
 
             {isSyncConfigured ? (
@@ -211,7 +211,7 @@ export function CoupleChat({
                 className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
               >
                 <span className="text-[10px] font-bold text-rose-400 px-2 mb-0.5">
-                  {isNhi ? 'B.Nhi 💖' : 'A.Phúc 💙'} •{' '}
+                  {isNhi ? 'Nhi 💖' : 'Phúc 💙'} •{' '}
                   {new Date(msg.timestamp).toLocaleTimeString('vi-VN', {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -363,7 +363,7 @@ export function CoupleChat({
               uploading
                 ? 'Đang nén ảnh xinh...'
                 : role === 'nhi'
-                  ? 'Nhắn gì dễ thương cho A.Phúc...'
+                  ? 'Nhắn gì dễ thương cho Phúc...'
                   : 'Nhắn động viên em bé Yến Nhi...'
             }
             className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm"

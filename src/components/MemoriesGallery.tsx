@@ -22,13 +22,13 @@ export function MemoriesGallery() {
         <div className="space-y-3">
           <div className="inline-flex items-center gap-1.5 bg-pink-100 text-pink-700 text-xs font-bold px-3.5 py-1 rounded-full">
             <Heart className="w-3.5 h-3.5 fill-rose-400 text-rose-400" />
-            Lọ Năng Lượng Của A.Phúc & B.Nhi
+            Lọ Năng Lượng Của Phúc & Nhi
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-rose-900">
             Góc Kỷ Niệm Của Tụi Mình 💕
           </h1>
           <p className="text-sm text-rose-700/85 leading-relaxed">
-            Mỗi khi học mệt hay thấy căng thẳng, em bé ghé đây ngắm lại mấy tấm hình kỷ niệm lấy từ Drive và rút một lá thư nhỏ từ A.Phúc để sạc đầy 100% pin nhé!
+            Mỗi khi học mệt hay thấy căng thẳng, em bé ghé đây ngắm lại mấy tấm hình kỷ niệm lấy từ Drive và rút một lá thư nhỏ từ Phúc để sạc đầy 100% pin nhé!
           </p>
         </div>
 
@@ -91,7 +91,7 @@ export function MemoriesGallery() {
       {/* Custom Sticker Collection */}
       <section className="space-y-4 pt-2">
         <h2 className="font-display text-2xl font-bold text-rose-900 flex items-center gap-2">
-          <span>Bộ Sticker chibi riêng của A.Phúc & B.Nhi</span>
+          <span>Bộ Sticker chibi riêng của Phúc & Nhi</span>
           <span className="text-lg">✨</span>
         </h2>
 

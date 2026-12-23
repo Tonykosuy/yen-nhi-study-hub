@@ -4,6 +4,7 @@ import { CoupleChat } from './components/CoupleChat';
 import { Dashboard } from './components/Dashboard';
 import { GeminiImporter } from './components/GeminiImporter';
 import { GitHubSyncModal } from './components/GitHubSyncModal';
+import { LocationTracker } from './components/LocationTracker';
 import { MemoriesGallery } from './components/MemoriesGallery';
 import { Navbar } from './components/Navbar';
 import {
@@ -14,6 +15,7 @@ import {
 } from './components/Overlays';
 import { StudyStatsSchedule } from './components/StudyStatsSchedule';
 import { StudyWorkspace } from './components/StudyWorkspace';
+import { TogetherHub } from './components/TogetherHub';
 import { useStudyStore } from './hooks/useStudyStore';
 import { useWellnessTimers } from './hooks/useWellnessTimers';
 import type { AppView, StudyPack, WorkspaceTab } from './types/study';
@@ -35,7 +37,7 @@ export function App() {
     onAddWater: store.addWaterCup,
   });
 
-  // Passive study time tracking when actively studying in workspace (avoid double count with Pomodoro)
+  // Passive active study timer inside StudyWorkspace
   useEffect(() => {
     if (isGateLocked || view !== 'workspace' || timers.isRunning) return;
     const t = window.setInterval(() => {
@@ -83,6 +85,8 @@ export function App() {
       onOpenImporter={() => handleNavigate('importer')}
       onOpenMemories={() => handleNavigate('memories')}
       onOpenStats={() => handleNavigate('stats')}
+      onOpenTogether={() => handleNavigate('together')}
+      onOpenLocation={() => handleNavigate('location')}
       onOpenCheckInModal={() => setCheckInModalOpen(true)}
       pomoMode={timers.pomoMode}
       secondsLeft={timers.secondsLeft}
@@ -94,6 +98,7 @@ export function App() {
       onTestWaterReminder={timers.triggerWaterReminderNow}
       onRequestNotifPerm={timers.requestNotificationPermission}
       onSetMood={store.setTodayMood}
+      onUpdatePartnerStatus={store.updatePartnerStatus}
       onUpdateCoupleMeta={store.updateCoupleMeta}
       onToggleSchedule={(id) => store.toggleScheduleDone(id)}
       onQuickAddSchedule={(title) =>
@@ -105,6 +110,8 @@ export function App() {
           color: 'lavender',
         })
       }
+      onToggleTodo={store.toggleTodo}
+      onQuickAddTodo={(title) => store.addTodo({ title, priority: 'normal' })}
     />
   );
 
@@ -121,9 +128,8 @@ export function App() {
         chatCount={store.data.chatMessages.length}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 pt-5 sm:pt-7 overflow-x-hidden">
         {view === 'dashboard' && renderDashboard()}
-
         {view === 'importer' && <GeminiImporter onCreatePack={handleCreatePack} />}
 
         {view === 'workspace' && selectedPack && (
@@ -140,7 +146,6 @@ export function App() {
             onRecordQuiz={store.recordQuizAttempt}
           />
         )}
-
         {view === 'workspace' && !selectedPack && renderDashboard()}
 
         {view === 'stats' && (
@@ -149,9 +154,44 @@ export function App() {
             onLogManualMinutes={(mins) => store.logStudyMinutes(mins, false)}
             onChangeDailyGoal={(mins) => store.updateCoupleMeta({ dailyGoalMinutes: mins })}
             onAddSchedule={store.addScheduleItem}
+            onUpdateSchedule={store.updateScheduleItem}
             onToggleSchedule={(id) => store.toggleScheduleDone(id)}
             onDeleteSchedule={store.deleteScheduleItem}
+            onAddTodo={store.addTodo}
+            onToggleTodo={store.toggleTodo}
+            onUpdateTodo={store.updateTodo}
+            onDeleteTodo={store.deleteTodo}
             onOpenCheckInModal={() => setCheckInModalOpen(true)}
+          />
+        )}
+
+        {view === 'together' && (
+          <TogetherHub
+            room={store.data.togetherRoom}
+            role={store.role}
+            statuses={store.data.partnerStatuses}
+            messages={store.data.chatMessages}
+            pomoMode={timers.pomoMode}
+            secondsLeft={timers.secondsLeft}
+            isRunning={timers.isRunning}
+            onTogglePomo={timers.togglePomodoro}
+            onUpdateRoom={store.updateTogetherRoom}
+            onAddPlaylistItem={store.addPlaylistItem}
+            onDeletePlaylistItem={store.deletePlaylistItem}
+            onUpdateStatus={store.updatePartnerStatus}
+            onSendMessage={store.sendChatMessage}
+          />
+        )}
+
+        {view === 'location' && (
+          <LocationTracker
+            locations={store.data.locations}
+            role={store.role}
+            onUpdateLocation={store.updatePartnerLocation}
+            isSyncConfigured={store.isSyncConfigured}
+            syncStatus={store.syncStatus}
+            onPullSync={store.pullNow}
+            onOpenSyncModal={() => setSyncModalOpen(true)}
           />
         )}
 
@@ -172,13 +212,12 @@ export function App() {
         {view === 'memories' && <MemoriesGallery />}
       </main>
 
-      <footer className="text-center py-6 pb-24 lg:pb-6 text-xs text-rose-500/80 flex items-center justify-center gap-1.5">
+      <footer className="text-center py-6 pb-28 lg:pb-6 text-xs text-rose-500/80 flex items-center justify-center gap-1.5">
         <span>Made with</span>
         <Heart className="w-3.5 h-3.5 fill-rose-400 text-rose-400" />
-        <span>by A.Phúc dành riêng cho Vũ Hà Yến Nhi</span>
+        <span>by Phúc dành riêng cho Vũ Hà Yến Nhi • 16/11/2026</span>
       </footer>
 
-      {/* Mandatory daily photo check-in gate for B.Nhi */}
       {isGateLocked && (
         <StudyCheckInGate
           onSubmit={store.submitCheckIn}
@@ -186,7 +225,6 @@ export function App() {
         />
       )}
 
-      {/* Optional extra check-in photo modal */}
       {!isGateLocked && checkInModalOpen && (
         <StudyCheckInGate
           isModal
@@ -196,7 +234,6 @@ export function App() {
         />
       )}
 
-      {/* Mandatory 5-minute break overlay after 25-min Pomodoro */}
       <MandatoryBreakModal
         open={!isGateLocked && timers.isBreakLocked}
         secondsLeft={timers.secondsLeft}
@@ -204,16 +241,20 @@ export function App() {
         onDrinkWater={store.addWaterCup}
       />
 
-      {/* Water reminder toast */}
       <WaterReminderToast
         open={!isGateLocked && !timers.isBreakLocked && timers.showWaterReminder}
         onDrink={timers.drinkWaterNow}
         onSnooze={timers.snoozeWaterReminder}
       />
 
-      {/* Floating Pomodoro bar when navigating away from dashboard */}
       <FloatingPomodoroBar
-        visible={!isGateLocked && !timers.isBreakLocked && timers.isRunning && view !== 'dashboard'}
+        visible={
+          !isGateLocked &&
+          !timers.isBreakLocked &&
+          timers.isRunning &&
+          view !== 'dashboard' &&
+          view !== 'together'
+        }
         mode={timers.pomoMode}
         secondsLeft={timers.secondsLeft}
         isRunning={timers.isRunning}

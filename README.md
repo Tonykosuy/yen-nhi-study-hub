@@ -1,6 +1,6 @@
 # 💖 Góc Ôn Tập Của Em Bé — Vũ Hà Yến Nhi
 
-Trang web ôn tập cá nhân hóa dễ thương, sinh động dành riêng cho **Vũ Hà Yến Nhi** (made with love by A.Phúc).
+Trang web ôn tập cá nhân hóa dễ thương, sinh động dành riêng cho **Vũ Hà Yến Nhi** (made with love by Phúc).
 
 ## ✨ Tính năng nổi bật
 - **🤖 Quy trình Google Gemini siêu nhanh**: Copy Form Mẫu → dán kèm tài liệu/đề cương vào Google Gemini → copy kết quả dán lại vào web là tự sinh:
@@ -9,7 +9,7 @@ Trang web ôn tập cá nhân hóa dễ thương, sinh động dành riêng cho 
   - Flashcard lật 3D (có gợi ý, trộn thẻ, đánh dấu "Đã thuộc làu / Chưa thuộc lắm")
   - Trắc nghiệm thông minh (trộn câu hỏi, trộn đáp án A/B/C/D, 3 chế độ: Ôn tập vui vẻ / Thi thử tính giờ / Ôn câu hay sai, kèm sticker chibi phản ứng dễ thương!)
 - **📸 Ảnh thật & Sticker chibi độc quyền**: Ảnh kỷ niệm được lấy trực tiếp từ folder Google Drive `Kỷ niệm với em bé` cùng bộ 5 sticker chibi được vẽ riêng theo phong cách của tụi mình.
-- **☁️ Đồng bộ hóa tiến trình qua GitHub (miễn phí, bảo mật)**: Lưu cả bài học lẫn tiến trình làm bài trực tiếp vào 1 file JSON trên repository GitHub riêng tư (không cần server, không cần Google Sheets). Có tính năng **Mã kết nối nhanh (`NHI-SYNC:...`)** để A.Phúc cài 1 lần và gửi 1 mã cho em bé dán là xong!
+- **☁️ Đồng bộ hóa tiến trình qua GitHub (miễn phí, bảo mật)**: Lưu cả bài học lẫn tiến trình làm bài trực tiếp vào 1 file JSON trên repository GitHub riêng tư (không cần server, không cần Google Sheets). Có tính năng **Mã kết nối nhanh (`NHI-SYNC:...`)** để Phúc cài 1 lần và gửi 1 mã cho em bé dán là xong!
 
 ## 🚀 Chạy local
 ```bash

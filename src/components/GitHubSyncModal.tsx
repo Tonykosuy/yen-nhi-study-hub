@@ -374,7 +374,7 @@ export function GitHubSyncModal({
             <div className="space-y-5">
               <div className="rounded-2xl bg-pink-50/70 border border-pink-200 p-4 space-y-2.5">
                 <h3 className="font-display font-bold text-sm text-rose-900">
-                  💌 Dành cho A.Phúc: Tạo mã gửi nhanh cho em bé
+                  💌 Dành cho Phúc: Tạo mã gửi nhanh cho em bé
                 </h3>
                 <p className="text-xs text-rose-700/85">
                   Cấu hình GitHub xong 1 lần, bấm copy mã bên dưới rồi gửi riêng cho Yến Nhi để em bé dán 1 phát là đồng bộ luôn! (Lưu ý: không đăng công khai mã này.)
@@ -390,7 +390,7 @@ export function GitHubSyncModal({
 
               <div className="space-y-2.5">
                 <h3 className="font-display font-bold text-sm text-rose-900">
-                  ✨ Dành cho Yến Nhi: Dán mã kết nối A.Phúc gửi
+                  ✨ Dành cho Yến Nhi: Dán mã kết nối Phúc gửi
                 </h3>
                 <textarea
                   value={quickInput}

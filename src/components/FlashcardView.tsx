@@ -155,7 +155,7 @@ export function FlashcardView({ pack, masteredIds, reviewIds, onRate }: Flashcar
               Hoàn thành 100% Flashcard rồi nè em bé! 🏆
             </h3>
             <p className="text-xs text-emerald-700/80 mt-0.5">
-              A.Phúc tự hào quá trời! Em vẫn có thể bấm "Tất cả" và "Trộn thẻ" để lật ôn lại bất cứ lúc nào.
+              Phúc tự hào quá trời! Em vẫn có thể bấm "Tất cả" và "Trộn thẻ" để lật ôn lại bất cứ lúc nào.
             </p>
           </div>
         </div>

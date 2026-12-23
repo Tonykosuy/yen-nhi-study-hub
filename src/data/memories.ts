@@ -25,7 +25,7 @@ export const MEMORY_PHOTOS: MemoryPhoto[] = [
   {
     id: 'm1',
     src: 'photos/memory-1.jpg',
-    caption: 'A.Phúc & B.Nhi chụp cùng nhau nè 💖',
+    caption: 'Phúc & Nhi chụp cùng nhau nè 💖',
     tag: 'Studio',
     tilt: '-rotate-2',
     tapeClass: '',
@@ -83,7 +83,7 @@ export const MEMORY_PHOTOS: MemoryPhoto[] = [
 export const GREETING_NOTES: string[] = [
   'Hôm nay em bé chỉ cần cố gắng hơn hôm qua 1% thôi là giỏi lắm rồi! 💖',
   'Mỏi mắt thì đứng dậy uống ngụm nước rồi quay lại học tiếp nhé bé ơi 🥤',
-  'A.Phúc luôn tự hào về sự chăm chỉ của Vũ Hà Yến Nhi 🌷',
+  'Phúc luôn tự hào về sự chăm chỉ của Vũ Hà Yến Nhi 🌷',
   'Ôn bài nhẹ nhàng, hiểu bản chất rồi đi ngủ sớm cho xinh nha em ✨',
   'Mỗi câu hỏi em làm đúng là thêm một chiếc sticker tự hào bỏ túi! ⭐',
   'Không cần học vội đâu, chia nhỏ từng phần rồi mình chinh phục hết nhé 🧸',
@@ -91,7 +91,7 @@ export const GREETING_NOTES: string[] = [
 
 export const QUIZ_CORRECT_NOTES: string[] = [
   'Giỏi quá trờiiii! Đúng rồi nè em bé ơi 🎉',
-  '10 điểm không có nhưng! A.Phúc vỗ tay rào rào 👏',
+  '10 điểm không có nhưng! Phúc vỗ tay rào rào 👏',
   'Chuẩn không cần chỉnh luôn, Nhi đỉnh quá à 💖',
   'Quá xuất sắc! Thưởng ngay một cái ôm thật chặt 🤗',
   'Não bộ em bé đang tỏa sáng lấp lánh rồi đó ✨',

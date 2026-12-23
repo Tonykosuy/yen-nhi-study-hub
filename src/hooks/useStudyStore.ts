@@ -11,11 +11,16 @@ import type {
   ChatMessage,
   CoupleMeta,
   GitHubSyncConfig,
+  MediaItem,
   PackProgress,
+  PartnerLocation,
+  PartnerStatus,
   QuizAttempt,
   ScheduleItem,
   StudyPack,
   SyncStatus,
+  TodoItem,
+  TogetherRoom,
   UserRole,
 } from '../types/study';
 
@@ -42,7 +47,7 @@ function defaultCoupleMeta(): CoupleMeta {
   const dateNight = new Date();
   dateNight.setDate(dateNight.getDate() + 4);
   return {
-    anniversaryDate: '2026-02-14',
+    anniversaryDate: '2026-11-16',
     dailyGoalMinutes: 60,
     waterReminderMinutes: 30,
     countdowns: [
@@ -95,17 +100,109 @@ function defaultSchedule(): ScheduleItem[] {
   ];
 }
 
+function defaultTodos(): TodoItem[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'todo-1',
+      title: 'Gửi ảnh bàn học check-in cho Phúc 📸',
+      done: false,
+      priority: 'high',
+      dueDate: todayKey(),
+      createdAt: now,
+    },
+    {
+      id: 'todo-2',
+      title: 'Uống đủ 8 ly nước hôm nay 💧',
+      done: false,
+      priority: 'normal',
+      dueDate: todayKey(),
+      createdAt: now,
+    },
+    {
+      id: 'todo-3',
+      title: 'Chọn 1 video chill để tối học chung với Phúc 🎵',
+      done: false,
+      priority: 'low',
+      createdAt: now,
+    },
+  ];
+}
+
+function defaultTogetherRoom(): TogetherRoom {
+  const now = new Date().toISOString();
+  const playlist: MediaItem[] = [
+    {
+      id: 'media-lofi',
+      title: 'Lofi Girl — Nhạc học tập & thư giãn ☕',
+      url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
+      kind: 'music',
+      addedBy: 'phuc',
+      addedAt: now,
+    },
+    {
+      id: 'media-jazz',
+      title: 'Rainy Jazz Cafe — Cozy Study With Me 🌧️',
+      url: 'https://www.youtube.com/watch?v=lTRiuFIWV54',
+      kind: 'youtube',
+      addedBy: 'phuc',
+      addedAt: now,
+    },
+    {
+      id: 'media-piano',
+      title: 'Ghibli Piano Nhẹ Nhàng — Tập trung sâu 🎹',
+      url: 'https://www.youtube.com/watch?v=7NOSDKb0HlU',
+      kind: 'music',
+      addedBy: 'nhi',
+      addedAt: now,
+    },
+    {
+      id: 'media-movie',
+      title: 'Nhạc Chill Buổi Tối Cho Hai Đứa 🌙',
+      url: 'https://www.youtube.com/watch?v=rUxyKA_-grg',
+      kind: 'movie',
+      addedBy: 'phuc',
+      addedAt: now,
+    },
+  ];
+  return {
+    currentUrl: playlist[0].url,
+    currentTitle: playlist[0].title,
+    currentKind: playlist[0].kind,
+    timestampNote: 'Bật nhạc rồi cùng học bài nha em bé 💖',
+    updatedBy: 'phuc',
+    updatedAt: now,
+    playlist,
+  };
+}
+
 function defaultChatMessages(): ChatMessage[] {
   return [
     {
       id: 'msg-welcome',
       sender: 'phuc',
-      text: 'Chào em bé Vũ Hà Yến Nhi! Nhớ uống đủ nước, học 25 phút là nghỉ 5 phút và nhắn cho anh mỗi khi mỏi nha 💖',
+      text: 'Chào em bé Vũ Hà Yến Nhi! Nhớ uống đủ nước, học 25 phút là nghỉ 5 phút và nhắn cho Phúc mỗi khi mỏi nha 💖',
       stickerKey: 'hug',
       liked: true,
       timestamp: new Date().toISOString(),
     },
   ];
+}
+
+function defaultPartnerStatuses() {
+  const now = new Date().toISOString();
+  return {
+    nhi: {
+      mood: '🥰 Nhớ anh',
+      statusText: 'Đang chuẩn bị ôn bài thật chăm ✨',
+      updatedAt: now,
+    },
+    phuc: {
+      mood: '💖 Yêu em',
+      statusText: 'Luôn bên cạnh cổ vũ Yến Nhi nha!',
+      updatedAt: now,
+    },
+  };
 }
 
 function createInitialData(): AppData {
@@ -126,12 +223,21 @@ function createInitialData(): AppData {
     checkIns: [],
     chatMessages: defaultChatMessages(),
     schedule: defaultSchedule(),
+    todos: defaultTodos(),
+    partnerStatuses: defaultPartnerStatuses(),
+    locations: {},
+    togetherRoom: defaultTogetherRoom(),
     coupleMeta: defaultCoupleMeta(),
   };
 }
 
 function normalizeLoadedData(parsed: Partial<AppData>): AppData {
   const base = createInitialData();
+  const migratedAnniv =
+    !parsed.coupleMeta?.anniversaryDate || parsed.coupleMeta.anniversaryDate === '2026-02-14'
+      ? '2026-11-16'
+      : parsed.coupleMeta.anniversaryDate;
+
   return {
     version: 1,
     updatedAt: parsed.updatedAt || base.updatedAt,
@@ -140,19 +246,45 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
     progress: parsed.progress || {},
     studyLogs: parsed.studyLogs || {},
     wellness: parsed.wellness || base.wellness,
-    checkIns: Array.isArray(parsed.checkIns) ? parsed.checkIns : [],
+    checkIns: Array.isArray(parsed.checkIns)
+      ? parsed.checkIns.map((c) => ({
+          ...c,
+          caption: (c.caption || '').replace(/A\.Phúc/g, 'Phúc'),
+        }))
+      : [],
     chatMessages:
       Array.isArray(parsed.chatMessages) && parsed.chatMessages.length > 0
-        ? parsed.chatMessages
+        ? parsed.chatMessages.map((m) => ({
+            ...m,
+            text: m.text?.replace(/A\.Phúc/g, 'Phúc'),
+          }))
         : base.chatMessages,
     schedule: Array.isArray(parsed.schedule) ? parsed.schedule : base.schedule,
+    todos: Array.isArray(parsed.todos) ? parsed.todos : base.todos,
+    partnerStatuses: parsed.partnerStatuses?.nhi && parsed.partnerStatuses?.phuc
+      ? parsed.partnerStatuses
+      : base.partnerStatuses,
+    locations: parsed.locations || {},
+    togetherRoom:
+      parsed.togetherRoom && parsed.togetherRoom.currentUrl
+        ? {
+            ...base.togetherRoom,
+            ...parsed.togetherRoom,
+            playlist: Array.isArray(parsed.togetherRoom.playlist) && parsed.togetherRoom.playlist.length > 0
+              ? parsed.togetherRoom.playlist
+              : base.togetherRoom.playlist,
+          }
+        : base.togetherRoom,
     coupleMeta: parsed.coupleMeta
       ? {
-          anniversaryDate: parsed.coupleMeta.anniversaryDate || '2026-02-14',
+          anniversaryDate: migratedAnniv,
           dailyGoalMinutes: parsed.coupleMeta.dailyGoalMinutes || 60,
           waterReminderMinutes: parsed.coupleMeta.waterReminderMinutes || 30,
           countdowns: Array.isArray(parsed.coupleMeta.countdowns)
-            ? parsed.coupleMeta.countdowns
+            ? parsed.coupleMeta.countdowns.map((c) => ({
+                ...c,
+                title: c.title.replace(/A\.Phúc/g, 'Phúc'),
+              }))
             : base.coupleMeta.countdowns,
           updatedAt: parsed.coupleMeta.updatedAt || base.coupleMeta.updatedAt,
         }
@@ -298,7 +430,7 @@ export function useStudyStore() {
       const now = new Date().toISOString();
       setLastSyncedAt(now);
       setSyncStatus('synced');
-      return { ok: true, message: 'Đã lưu tiến trình lên GitHub thành công! 💖' };
+      return { ok: true, message: 'Đã lưu lên GitHub thành công! 💖' };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Đồng bộ thất bại.';
       setSyncError(msg);
@@ -330,7 +462,7 @@ export function useStudyStore() {
       setSyncStatus('idle');
       return {
         ok: true,
-        message: 'File dữ liệu chưa có trên GitHub — em bé bấm "Lưu lên GitHub" để khởi tạo nhé!',
+        message: 'File dữ liệu chưa có trên GitHub — bấm "Lưu lên GitHub" để khởi tạo nhé!',
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không tải được dữ liệu từ GitHub.';
@@ -364,7 +496,7 @@ export function useStudyStore() {
   }, [pullNow]);
 
   const mutateData = useCallback(
-    (updater: (prev: AppData) => AppData, shouldBumpStreak = true, pushDelay = 2000) => {
+    (updater: (prev: AppData) => AppData, shouldBumpStreak = true, pushDelay = 1800) => {
       setData((prev) => {
         const next = updater(prev);
         return {
@@ -473,13 +605,13 @@ export function useStudyStore() {
     [mutateData]
   );
 
-  // Romantic & wellness features
+  // Check-ins & wellness
   const submitCheckIn = useCallback(
     (photoDataUrl: string, caption: string, subject?: string) => {
       const now = new Date().toISOString();
       const date = todayKey();
       const id = `ci-${Date.now().toString(36)}`;
-      const finalCaption = caption.trim() || 'Em bé điểm danh vào bàn học rồi nè A.Phúc ơi 💖';
+      const finalCaption = caption.trim() || 'Em bé điểm danh vào bàn học rồi nè Phúc ơi 💖';
       mutateData(
         (prev) => ({
           ...prev,
@@ -545,36 +677,58 @@ export function useStudyStore() {
     }, false);
   }, [mutateData]);
 
-  const setWaterGoal = useCallback(
-    (goal: number) => {
+  const setTodayMood = useCallback(
+    (mood: string) => {
       const date = todayKey();
+      const now = new Date().toISOString();
       mutateData((prev) => {
         const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 8 };
         return {
           ...prev,
           wellness: {
             ...prev.wellness,
-            [date]: { ...cur, waterGoal: Math.max(4, Math.min(16, goal)) },
+            [date]: { ...cur, mood, updatedAt: now },
+          },
+          partnerStatuses: {
+            ...prev.partnerStatuses,
+            [role]: {
+              ...prev.partnerStatuses[role],
+              mood,
+              updatedAt: now,
+            },
           },
         };
       }, false);
     },
-    [mutateData]
+    [mutateData, role]
   );
 
-  const setTodayMood = useCallback(
-    (mood: string) => {
+  const updatePartnerStatus = useCallback(
+    (partner: UserRole, patch: Partial<PartnerStatus>) => {
+      const now = new Date().toISOString();
       const date = todayKey();
-      mutateData((prev) => {
-        const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 8 };
-        return {
-          ...prev,
-          wellness: {
-            ...prev.wellness,
-            [date]: { ...cur, mood, updatedAt: new Date().toISOString() },
+      mutateData((prev) => ({
+        ...prev,
+        partnerStatuses: {
+          ...prev.partnerStatuses,
+          [partner]: {
+            ...prev.partnerStatuses[partner],
+            ...patch,
+            updatedAt: now,
           },
-        };
-      }, false);
+        },
+        wellness:
+          partner === 'nhi' && patch.mood
+            ? {
+                ...prev.wellness,
+                [date]: {
+                  ...(prev.wellness[date] || { waterCups: 0, waterGoal: 8 }),
+                  mood: patch.mood,
+                  updatedAt: now,
+                },
+              }
+            : prev.wellness,
+      }), false);
     },
     [mutateData]
   );
@@ -596,6 +750,7 @@ export function useStudyStore() {
     [mutateData]
   );
 
+  // Schedule CRUD
   const addScheduleItem = useCallback(
     (item: Omit<ScheduleItem, 'id' | 'doneDates'>) => {
       const newItem: ScheduleItem = {
@@ -604,6 +759,19 @@ export function useStudyStore() {
         doneDates: [],
       };
       mutateData((prev) => ({ ...prev, schedule: [...prev.schedule, newItem] }), false);
+    },
+    [mutateData]
+  );
+
+  const updateScheduleItem = useCallback(
+    (id: string, patch: Partial<Omit<ScheduleItem, 'id'>>) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          schedule: prev.schedule.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        }),
+        false
+      );
     },
     [mutateData]
   );
@@ -637,6 +805,144 @@ export function useStudyStore() {
     [mutateData]
   );
 
+  // Todo CRUD
+  const addTodo = useCallback(
+    (item: Omit<TodoItem, 'id' | 'done' | 'createdAt'>) => {
+      const now = new Date().toISOString();
+      const newTodo: TodoItem = {
+        ...item,
+        id: `todo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        done: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateData((prev) => ({ ...prev, todos: [newTodo, ...prev.todos] }), false);
+    },
+    [mutateData]
+  );
+
+  const toggleTodo = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          todos: prev.todos.map((t) =>
+            t.id === id ? { ...t, done: !t.done, updatedAt: now } : t
+          ),
+        }),
+        false
+      );
+    },
+    [mutateData]
+  );
+
+  const updateTodo = useCallback(
+    (id: string, patch: Partial<Omit<TodoItem, 'id'>>) => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          todos: prev.todos.map((t) =>
+            t.id === id ? { ...t, ...patch, updatedAt: now } : t
+          ),
+        }),
+        false
+      );
+    },
+    [mutateData]
+  );
+
+  const deleteTodo = useCallback(
+    (id: string) => {
+      mutateData((prev) => ({ ...prev, todos: prev.todos.filter((t) => t.id !== id) }), false);
+    },
+    [mutateData]
+  );
+
+  // Locations
+  const updatePartnerLocation = useCallback(
+    (partner: UserRole, loc: PartnerLocation) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          locations: {
+            ...prev.locations,
+            [partner]: loc,
+          },
+        }),
+        false,
+        800
+      );
+    },
+    [mutateData]
+  );
+
+  // Together Room
+  const updateTogetherRoom = useCallback(
+    (patch: Partial<TogetherRoom>) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          togetherRoom: {
+            ...prev.togetherRoom,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+        false,
+        600
+      );
+    },
+    [mutateData]
+  );
+
+  const addPlaylistItem = useCallback(
+    (item: Omit<MediaItem, 'id' | 'addedAt'>) => {
+      const now = new Date().toISOString();
+      const newMedia: MediaItem = {
+        ...item,
+        id: `media-${Date.now().toString(36)}`,
+        addedAt: now,
+      };
+      mutateData(
+        (prev) => ({
+          ...prev,
+          togetherRoom: {
+            ...prev.togetherRoom,
+            currentUrl: newMedia.url,
+            currentTitle: newMedia.title,
+            currentKind: newMedia.kind,
+            updatedBy: newMedia.addedBy,
+            updatedAt: now,
+            playlist: [newMedia, ...prev.togetherRoom.playlist],
+          },
+        }),
+        false,
+        600
+      );
+    },
+    [mutateData]
+  );
+
+  const deletePlaylistItem = useCallback(
+    (id: string) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          togetherRoom: {
+            ...prev.togetherRoom,
+            playlist: prev.togetherRoom.playlist.filter((m) => m.id !== id),
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+        false
+      );
+    },
+    [mutateData]
+  );
+
+  // Chat
   const sendChatMessage = useCallback(
     (msg: Omit<ChatMessage, 'id' | 'timestamp'>) => {
       const newMsg: ChatMessage = {
@@ -735,12 +1041,21 @@ export function useStudyStore() {
     submitCheckIn,
     logStudyMinutes,
     addWaterCup,
-    setWaterGoal,
     setTodayMood,
+    updatePartnerStatus,
     updateCoupleMeta,
     addScheduleItem,
+    updateScheduleItem,
     toggleScheduleDone,
     deleteScheduleItem,
+    addTodo,
+    toggleTodo,
+    updateTodo,
+    deleteTodo,
+    updatePartnerLocation,
+    updateTogetherRoom,
+    addPlaylistItem,
+    deletePlaylistItem,
     sendChatMessage,
     toggleLikeMessage,
     pullNow,

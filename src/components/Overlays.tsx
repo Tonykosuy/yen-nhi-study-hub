@@ -38,7 +38,7 @@ export function StudyCheckInGate({
   isModal = false,
 }: StudyCheckInGateProps) {
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
-  const [caption, setCaption] = useState('Em chuẩn bị vào bàn học rồi nè A.Phúc ơi 💖');
+  const [caption, setCaption] = useState('Em chuẩn bị vào bàn học rồi nè Phúc ơi 💖');
   const [subject, setSubject] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loadingPhoto, setLoadingPhoto] = useState(false);
@@ -109,7 +109,7 @@ export function StudyCheckInGate({
 
   const handleConfirm = () => {
     if (!photoUrl) {
-      setError('Em bé phải gửi 1 tấm ảnh cho A.Phúc thì mới mở khóa vào học được nha 😘');
+      setError('Em bé phải gửi 1 tấm ảnh cho Phúc thì mới mở khóa vào học được nha 😘');
       return;
     }
     onSubmit(photoUrl, caption, subject.trim() || undefined);
@@ -147,12 +147,12 @@ export function StudyCheckInGate({
           />
           <div className="inline-flex items-center gap-1.5 bg-pink-100 text-pink-700 text-xs font-bold px-3 py-1 rounded-full">
             <Camera className="w-3.5 h-3.5" />
-            {isModal ? 'Gửi thêm ảnh check-in cho A.Phúc' : 'Điểm danh bắt buộc mỗi ngày'}
+            {isModal ? 'Gửi thêm ảnh check-in cho Phúc' : 'Điểm danh bắt buộc mỗi ngày'}
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-rose-900 leading-tight">
             {isModal
               ? 'Gửi thêm 1 tấm ảnh dễ thương nào!'
-              : 'Gửi ảnh cho A.Phúc rồi mới vào học nha!'}
+              : 'Gửi ảnh cho Phúc rồi mới vào học nha!'}
           </h2>
           <p className="text-xs sm:text-sm text-rose-700/85 leading-relaxed">
             Chụp góc bàn học, ly nước hay một tấm selfie xinh xinh để anh biết em bé Vũ Hà Yến Nhi đã sẵn sàng ôn bài nhé 📸💖
@@ -246,7 +246,7 @@ export function StudyCheckInGate({
             type="text"
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
-            placeholder="Lời nhắn gửi A.Phúc..."
+            placeholder="Lời nhắn gửi Phúc..."
             className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
           />
           <input
@@ -275,7 +275,7 @@ export function StudyCheckInGate({
           }`}
         >
           <Send className="w-5 h-5" />
-          {isModal ? 'Gửi ảnh cho A.Phúc 💖' : 'Gửi ảnh cho A.Phúc & Mở khóa vào học!'}
+          {isModal ? 'Gửi ảnh cho Phúc 💖' : 'Gửi ảnh cho Phúc & Mở khóa vào học!'}
         </button>
 
         {!isModal && (
@@ -289,7 +289,7 @@ export function StudyCheckInGate({
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 hover:text-sky-800 hover:underline cursor-pointer"
             >
               <UserCheck className="w-3.5 h-3.5" />
-              Mình là A.Phúc — Vào xem ảnh & nhắn tin cho em bé
+              Mình là Phúc — Vào xem ảnh & nhắn tin cho em bé
             </button>
           </div>
         )}

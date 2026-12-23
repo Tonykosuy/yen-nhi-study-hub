@@ -55,7 +55,7 @@ export const SAMPLE_STUDY_PACK: StudyPack = {
         'Bước 4: Rút gọn và gắn thêm ví dụ đời thường thật dễ thương.',
       ],
       example:
-        'Thử giảng lại bài cho A.Phúc hoặc bé thỏ bông trên bàn học — giảng được là nhớ cả đời!',
+        'Thử giảng lại bài cho Phúc hoặc bé thỏ bông trên bàn học — giảng được là nhớ cả đời!',
       memoryTip: 'Giảng lại được bằng lời thường = hiểu 100%!',
     },
     {
@@ -71,7 +71,7 @@ export const SAMPLE_STUDY_PACK: StudyPack = {
         'Ngủ đủ 7–8 tiếng giúp chuyển trí nhớ ngắn hạn sang trí nhớ dài hạn.',
       ],
       example:
-        'Học 2 Pomodoro là xong 1 bài ngắn, xong rồi lại có thời gian nhắn tin với A.Phúc 💖',
+        'Học 2 Pomodoro là xong 1 bài ngắn, xong rồi lại có thời gian nhắn tin với Phúc 💖',
       memoryTip: '25 làm – 5 nghỉ – ngủ ngon để não lưu bài!',
     },
   ],
@@ -211,7 +211,7 @@ export const SAMPLE_STUDY_PACK: StudyPack = {
     {
       id: 'f8',
       front: 'Bí quyết giữ tinh thần vui vẻ khi ôn thi?',
-      back: 'Chia nhỏ bài học, ăn uống đầy đủ, thưởng cho bản thân sau mỗi mục tiêu nhỏ và nhận cái ôm động viên từ A.Phúc 💖',
+      back: 'Chia nhỏ bài học, ăn uống đầy đủ, thưởng cho bản thân sau mỗi mục tiêu nhỏ và nhận cái ôm động viên từ Phúc 💖',
       hint: 'Chăm sóc cả trái tim lẫn bộ não',
     },
   ],

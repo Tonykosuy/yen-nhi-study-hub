@@ -5,9 +5,11 @@ import type {
   DailyStudyLog,
   DailyWellness,
   GitHubSyncConfig,
+  MediaItem,
   PackProgress,
   ScheduleItem,
   StudyPack,
+  TodoItem,
 } from '../types/study';
 
 function utf8ToBase64(str: string): string {
@@ -125,7 +127,7 @@ export async function testGitHubConnection(
     return {
       ok: true,
       fileExists: true,
-      message: 'Kết nối tuyệt vời! Đã tìm thấy kho dữ liệu học tập của Yến Nhi trên GitHub 💖',
+      message: 'Kết nối tuyệt vời! Đã tìm thấy kho dữ liệu học tập của Phúc & Nhi trên GitHub 💖',
     };
   } catch {
     return {
@@ -271,7 +273,7 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     };
   }
 
-  // Check-ins (dedup by id, newest first, cap 18)
+  // Check-ins
   const checkInMap = new Map<string, CheckInRecord>();
   for (const c of [...(remote.checkIns || []), ...(local.checkIns || [])]) {
     if (c && c.id) checkInMap.set(c.id, c);
@@ -280,7 +282,7 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
     .slice(0, 18);
 
-  // Chat messages (dedup by id, OR liked, oldest -> newest, cap 80)
+  // Chat messages
   const chatMap = new Map<string, ChatMessage>();
   for (const m of [...(remote.chatMessages || []), ...(local.chatMessages || [])]) {
     if (!m || !m.id) continue;
@@ -292,7 +294,7 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
     .slice(-80);
 
-  // Schedule (merge by id, union doneDates)
+  // Schedule
   const schedMap = new Map<string, ScheduleItem>();
   for (const s of [...(remote.schedule || []), ...(local.schedule || [])]) {
     if (!s || !s.id) continue;
@@ -306,6 +308,56 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     }
   }
   const schedule = Array.from(schedMap.values());
+
+  // Todos
+  const todoMap = new Map<string, TodoItem>();
+  for (const t of [...(remote.todos || []), ...(local.todos || [])]) {
+    if (!t || !t.id) continue;
+    const prev = todoMap.get(t.id);
+    if (!prev) {
+      todoMap.set(t.id, t);
+    } else {
+      const newer = (t.updatedAt || t.createdAt || '') >= (prev.updatedAt || prev.createdAt || '') ? t : prev;
+      todoMap.set(t.id, { ...newer, done: Boolean(newer.done) });
+    }
+  }
+  const todos = Array.from(todoMap.values()).sort((a, b) =>
+    (b.createdAt || '').localeCompare(a.createdAt || '')
+  );
+
+  // Partner statuses
+  const rSt = remote.partnerStatuses;
+  const lSt = local.partnerStatuses;
+  const nhiStatus =
+    (rSt?.nhi?.updatedAt || '') > (lSt?.nhi?.updatedAt || '') ? rSt!.nhi : lSt.nhi;
+  const phucStatus =
+    (rSt?.phuc?.updatedAt || '') > (lSt?.phuc?.updatedAt || '') ? rSt!.phuc : lSt.phuc;
+
+  // Locations (keep newer updatedAt per partner)
+  const rLoc = remote.locations || {};
+  const lLoc = local.locations || {};
+  const pickNewerLoc = (a?: AppData['locations']['nhi'], b?: AppData['locations']['nhi']) => {
+    if (!a) return b;
+    if (!b) return a;
+    return (a.updatedAt || '') >= (b.updatedAt || '') ? a : b;
+  };
+  const locations = {
+    nhi: pickNewerLoc(rLoc.nhi, lLoc.nhi),
+    phuc: pickNewerLoc(rLoc.phuc, lLoc.phuc),
+  };
+
+  // Together room
+  const rRoom = remote.togetherRoom;
+  const lRoom = local.togetherRoom;
+  const useRemoteRoom = (rRoom?.updatedAt || '') > (lRoom?.updatedAt || '');
+  const playlistMap = new Map<string, MediaItem>();
+  for (const item of [...(rRoom?.playlist || []), ...(lRoom?.playlist || [])]) {
+    if (item && item.id) playlistMap.set(item.id, item);
+  }
+  const togetherRoom = {
+    ...(useRemoteRoom ? rRoom : lRoom),
+    playlist: Array.from(playlistMap.values()),
+  };
 
   // CoupleMeta
   const rMeta = remote.coupleMeta;
@@ -333,6 +385,10 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     checkIns,
     chatMessages,
     schedule,
+    todos,
+    partnerStatuses: { nhi: nhiStatus, phuc: phucStatus },
+    locations,
+    togetherRoom,
     coupleMeta,
   };
 }
@@ -344,7 +400,7 @@ export async function pushToGitHub(
 ): Promise<{ sha: string; mergedData: AppData }> {
   const attemptPut = async (payload: AppData, sha?: string | null) => {
     const body: Record<string, unknown> = {
-      message: `💖 Cập nhật tiến trình & tin nhắn của A.Phúc & B.Nhi (${new Date().toLocaleDateString('vi-VN')})`,
+      message: `💖 Cập nhật dữ liệu học tập, vị trí & tin nhắn của Phúc & Nhi (${new Date().toLocaleDateString('vi-VN')})`,
       content: utf8ToBase64(JSON.stringify(payload, null, 2)),
       branch: config.branch.trim() || 'main',
     };

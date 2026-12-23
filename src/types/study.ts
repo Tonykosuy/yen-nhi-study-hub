@@ -123,6 +123,53 @@ export interface ScheduleItem {
   color: ThemeColor;
 }
 
+export interface TodoItem {
+  id: string;
+  title: string;
+  done: boolean;
+  priority: 'high' | 'normal' | 'low';
+  dueDate?: string;
+  category?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PartnerStatus {
+  mood: string;
+  statusText: string;
+  updatedAt: string;
+}
+
+export interface PartnerLocation {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  placeLabel?: string;
+  note?: string;
+  updatedAt: string;
+}
+
+export type MediaKind = 'youtube' | 'music' | 'movie';
+
+export interface MediaItem {
+  id: string;
+  title: string;
+  url: string;
+  kind: MediaKind;
+  addedBy: UserRole;
+  addedAt: string;
+}
+
+export interface TogetherRoom {
+  currentUrl: string;
+  currentTitle: string;
+  currentKind: MediaKind;
+  timestampNote?: string;
+  updatedBy?: UserRole;
+  updatedAt?: string;
+  playlist: MediaItem[];
+}
+
 export interface CountdownItem {
   id: string;
   title: string;
@@ -149,6 +196,10 @@ export interface AppData {
   checkIns: CheckInRecord[];
   chatMessages: ChatMessage[];
   schedule: ScheduleItem[];
+  todos: TodoItem[];
+  partnerStatuses: { nhi: PartnerStatus; phuc: PartnerStatus };
+  locations: { nhi?: PartnerLocation; phuc?: PartnerLocation };
+  togetherRoom: TogetherRoom;
   coupleMeta: CoupleMeta;
 }
 
@@ -162,5 +213,13 @@ export interface GitHubSyncConfig {
 }
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
-export type AppView = 'dashboard' | 'importer' | 'workspace' | 'memories' | 'stats' | 'chat';
+export type AppView =
+  | 'dashboard'
+  | 'importer'
+  | 'workspace'
+  | 'memories'
+  | 'stats'
+  | 'together'
+  | 'location'
+  | 'chat';
 export type WorkspaceTab = 'lessons' | 'mindmap' | 'flashcards' | 'quiz';
