@@ -1,0 +1,186 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Quicksand", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-sans: "Be Vietnam Pro", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #fff9f5;
+    color: #3f2d38;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: #fff9f5;
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(255, 198, 217, 0.35) 0%, transparent 38%),
+      radial-gradient(circle at 88% 12%, rgba(226, 209, 255, 0.32) 0%, transparent 40%),
+      radial-gradient(circle at 80% 85%, rgba(255, 224, 194, 0.35) 0%, transparent 42%),
+      radial-gradient(rgba(235, 175, 198, 0.28) 1.2px, transparent 1.2px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
+    background-attachment: fixed;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Tactile pastel card shadow */
+.cute-card {
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid #f7dce6;
+  border-radius: 1.5rem;
+  box-shadow: 0 8px 24px -10px rgba(232, 118, 159, 0.22), 0 2px 0 rgba(244, 189, 210, 0.65);
+}
+
+.cute-card-hover {
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.cute-card-hover:hover {
+  transform: translateY(-4px);
+  border-color: #f3a8c5;
+  box-shadow: 0 16px 32px -12px rgba(232, 118, 159, 0.32), 0 4px 0 rgba(243, 168, 197, 0.8);
+}
+
+.cute-btn {
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.cute-btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.98);
+}
+
+/* Polaroid frames */
+.polaroid {
+  background: #ffffff;
+  padding: 10px 10px 36px 10px;
+  border-radius: 14px;
+  border: 1.5px solid #f6dfe7;
+  box-shadow: 0 14px 30px -12px rgba(122, 62, 86, 0.22), 0 2px 6px rgba(122, 62, 86, 0.06);
+  position: relative;
+}
+
+.washi-tape {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2deg);
+  width: 78px;
+  height: 22px;
+  background: linear-gradient(135deg, rgba(255, 194, 214, 0.82), rgba(255, 224, 178, 0.78));
+  border-radius: 3px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.washi-tape-lavender {
+  background: linear-gradient(135deg, rgba(216, 196, 255, 0.82), rgba(255, 200, 222, 0.78));
+}
+
+.washi-tape-mint {
+  background: linear-gradient(135deg, rgba(182, 238, 220, 0.82), rgba(255, 240, 190, 0.78));
+}
+
+/* Sticker styling */
+.sticker-img {
+  mix-blend-mode: multiply;
+  filter: drop-shadow(0 6px 12px rgba(202, 108, 146, 0.22));
+  user-select: none;
+  pointer-events: none;
+}
+
+.sticker-badge {
+  background: #ffffff;
+  border-radius: 9999px;
+  border: 2px solid #fbe3ec;
+  box-shadow: 0 8px 18px -6px rgba(232, 118, 159, 0.28);
+  overflow: hidden;
+}
+
+/* 3D Flashcard flip */
+.perspective-1000 {
+  perspective: 1100px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Animations */
+@keyframes float-soft {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(1.5deg);
+  }
+}
+
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes heartbeat-soft {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.animate-float {
+  animation: float-soft 4.2s ease-in-out infinite;
+}
+
+.animate-pop-in {
+  animation: pop-in 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.animate-heartbeat {
+  animation: heartbeat-soft 2.2s ease-in-out infinite;
+}
+
+/* Cute custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #fff1f5;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #f2b7ce;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #ea8eb3;
+}

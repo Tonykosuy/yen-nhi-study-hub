@@ -1,0 +1,101 @@
+export type ThemeColor = 'pink' | 'lavender' | 'peach' | 'mint' | 'sky';
+
+export interface LessonSection {
+  id: string;
+  title: string;
+  icon?: string;
+  keyPoint: string;
+  bullets: string[];
+  example?: string;
+  memoryTip?: string;
+}
+
+export interface MindMapNode {
+  id: string;
+  label: string;
+  note?: string;
+  emoji?: string;
+  children?: MindMapNode[];
+}
+
+export interface Flashcard {
+  id: string;
+  front: string;
+  back: string;
+  hint?: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: [string, string, string, string] | string[];
+  correctIndex: number;
+  explanation?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+}
+
+export interface StudyPack {
+  id: string;
+  subject: string;
+  title: string;
+  emoji: string;
+  colorTheme: ThemeColor;
+  summary: string;
+  estimatedMinutes: number;
+  createdAt: string;
+  updatedAt: string;
+  lessons: LessonSection[];
+  mindMap: MindMapNode;
+  flashcards: Flashcard[];
+  quizzes: QuizQuestion[];
+}
+
+export type QuizMode = 'practice' | 'exam' | 'mistakes';
+
+export interface QuizAttempt {
+  id: string;
+  packId: string;
+  date: string;
+  score: number;
+  total: number;
+  mode: QuizMode;
+  durationSec: number;
+  wrongQuestionIds: string[];
+}
+
+export interface PackProgress {
+  completedLessonIds: string[];
+  masteredFlashcardIds: string[];
+  reviewFlashcardIds: string[];
+  wrongQuestionIds: string[];
+  bestScorePercent: number;
+  attempts: QuizAttempt[];
+  lastStudiedAt?: string;
+}
+
+export interface StreakInfo {
+  current: number;
+  best: number;
+  lastStudyDate: string | null;
+}
+
+export interface AppData {
+  version: 1;
+  updatedAt: string;
+  streak: StreakInfo;
+  packs: StudyPack[];
+  progress: Record<string, PackProgress>;
+}
+
+export interface GitHubSyncConfig {
+  owner: string;
+  repo: string;
+  branch: string;
+  filePath: string;
+  token: string;
+  autoSync: boolean;
+}
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
+export type AppView = 'dashboard' | 'importer' | 'workspace' | 'memories';
+export type WorkspaceTab = 'lessons' | 'mindmap' | 'flashcards' | 'quiz';
