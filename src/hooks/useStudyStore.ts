@@ -8,15 +8,18 @@ import {
 } from '../services/githubSync';
 import type {
   AppData,
+  BucketItem,
   ChatMessage,
   CoupleMeta,
   GitHubSyncConfig,
+  LoveCoupon,
   MediaItem,
   PackProgress,
   PartnerLocation,
   PartnerStatus,
   QuizAttempt,
   ScheduleItem,
+  SharedMemory,
   StudyPack,
   SyncStatus,
   TodoItem,
@@ -50,6 +53,7 @@ function defaultCoupleMeta(): CoupleMeta {
     anniversaryDate: '2026-11-16',
     dailyGoalMinutes: 60,
     waterReminderMinutes: 30,
+    photoReminderHours: 6,
     countdowns: [
       {
         id: 'cd-date',
@@ -205,6 +209,30 @@ function defaultPartnerStatuses() {
   };
 }
 
+function defaultCoupons(): LoveCoupon[] {
+  const now = new Date().toISOString();
+  return [
+    { id: 'cp-1', title: '1 ly trà sữa full topping miễn phí', emoji: '🧋', from: 'phuc', redeemed: false, createdAt: now },
+    { id: 'cp-2', title: 'Ôm thật chặt 5 phút không buông', emoji: '🤗', from: 'phuc', redeemed: false, createdAt: now },
+    { id: 'cp-3', title: 'Được quyền chọn phim tối nay', emoji: '🎬', from: 'phuc', redeemed: false, createdAt: now },
+    { id: 'cp-4', title: '1 buổi đi ăn ramen / lẩu theo ý Nhi', emoji: '🍜', from: 'phuc', redeemed: false, createdAt: now },
+    { id: 'cp-5', title: 'Chở em đi hóng gió & chụp ảnh xinh', emoji: '🛵', from: 'phuc', redeemed: false, createdAt: now },
+    { id: 'cp-6', title: 'Được dỗ ngọt vô điều kiện 1 lần', emoji: '💖', from: 'nhi', redeemed: false, createdAt: now },
+  ];
+}
+
+function defaultBucketList(): BucketItem[] {
+  const now = new Date().toISOString();
+  return [
+    { id: 'bl-1', title: 'Đi chụp photobooth tạo dáng siêu nhây', emoji: '📸', done: false, createdBy: 'phuc', createdAt: now },
+    { id: 'bl-2', title: 'Ngắm hoàng hôn cùng nhau ở quán cafe chill', emoji: '🌅', done: false, createdBy: 'nhi', createdAt: now },
+    { id: 'bl-3', title: 'Học xong cả mùa thi rồi đi ăn sập phố', emoji: '🍜', done: false, createdBy: 'phuc', createdAt: now },
+    { id: 'bl-4', title: 'Mặc đồ đôi đi dạo cuối tuần', emoji: '👕', done: false, createdBy: 'nhi', createdAt: now },
+    { id: 'bl-5', title: 'Cùng nhau nấu một bữa tối thật ngon', emoji: '🍳', done: false, createdBy: 'phuc', createdAt: now },
+    { id: 'bl-6', title: 'Đi du lịch Đà Lạt hoặc biển chung', emoji: '✈️', done: false, createdBy: 'nhi', createdAt: now },
+  ];
+}
+
 function createInitialData(): AppData {
   return {
     version: 1,
@@ -227,6 +255,12 @@ function createInitialData(): AppData {
     partnerStatuses: defaultPartnerStatuses(),
     locations: {},
     togetherRoom: defaultTogetherRoom(),
+    sharedMemories: [],
+    lovePokes: [],
+    dailyAnswers: {},
+    coupons: defaultCoupons(),
+    bucketList: defaultBucketList(),
+    lovePoints: 120,
     coupleMeta: defaultCoupleMeta(),
   };
 }
@@ -275,11 +309,24 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
               : base.togetherRoom.playlist,
           }
         : base.togetherRoom,
+    sharedMemories: Array.isArray(parsed.sharedMemories) ? parsed.sharedMemories : [],
+    lovePokes: Array.isArray(parsed.lovePokes) ? parsed.lovePokes : [],
+    dailyAnswers: parsed.dailyAnswers || {},
+    coupons:
+      Array.isArray(parsed.coupons) && parsed.coupons.length > 0
+        ? parsed.coupons
+        : base.coupons,
+    bucketList:
+      Array.isArray(parsed.bucketList) && parsed.bucketList.length > 0
+        ? parsed.bucketList
+        : base.bucketList,
+    lovePoints: typeof parsed.lovePoints === 'number' ? parsed.lovePoints : base.lovePoints,
     coupleMeta: parsed.coupleMeta
       ? {
           anniversaryDate: migratedAnniv,
           dailyGoalMinutes: parsed.coupleMeta.dailyGoalMinutes || 60,
           waterReminderMinutes: parsed.coupleMeta.waterReminderMinutes || 30,
+          photoReminderHours: parsed.coupleMeta.photoReminderHours || 6,
           countdowns: Array.isArray(parsed.coupleMeta.countdowns)
             ? parsed.coupleMeta.countdowns.map((c) => ({
                 ...c,
@@ -1018,9 +1065,348 @@ export function useStudyStore() {
     [scheduleAutoPush]
   );
 
+  // Shared Memories
+  const addSharedMemory = useCallback(
+    (payload: {
+      photoDataUrl: string;
+      caption: string;
+      tag: string;
+      date?: string;
+      alsoSendToChat?: boolean;
+    }) => {
+      const now = new Date().toISOString();
+      const id = `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const mem: SharedMemory = {
+        id,
+        photoDataUrl: payload.photoDataUrl,
+        caption: payload.caption.trim() || 'Kỷ niệm siêu dễ thương của tụi mình 💖',
+        tag: payload.tag || 'Kỷ niệm',
+        date: payload.date || todayKey(),
+        uploadedBy: role,
+        likes: 1,
+        comments: [],
+        timestamp: now,
+      };
+      mutateData(
+        (prev) => ({
+          ...prev,
+          sharedMemories: [mem, ...prev.sharedMemories].slice(0, 20),
+          chatMessages: payload.alsoSendToChat
+            ? [
+                ...prev.chatMessages,
+                {
+                  id: `msg-${id}`,
+                  sender: role,
+                  text: `📸 Vừa thêm ảnh kỷ niệm: "${mem.caption}"`,
+                  photoDataUrl: mem.photoDataUrl,
+                  liked: false,
+                  timestamp: now,
+                },
+              ].slice(-80)
+            : prev.chatMessages,
+          lovePoints: (prev.lovePoints || 0) + 15,
+        }),
+        false,
+        500
+      );
+    },
+    [mutateData, role]
+  );
+
+  const likeSharedMemory = useCallback(
+    (id: string) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          sharedMemories: prev.sharedMemories.map((m) =>
+            m.id === id ? { ...m, likes: (m.likes || 0) + 1 } : m
+          ),
+          lovePoints: (prev.lovePoints || 0) + 2,
+        }),
+        false,
+        600
+      );
+    },
+    [mutateData]
+  );
+
+  const commentSharedMemory = useCallback(
+    (id: string, text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          sharedMemories: prev.sharedMemories.map((m) =>
+            m.id === id
+              ? {
+                  ...m,
+                  comments: [
+                    ...(m.comments || []),
+                    {
+                      id: `cmt-${Date.now().toString(36)}`,
+                      sender: role,
+                      text: clean,
+                      timestamp: now,
+                    },
+                  ],
+                }
+              : m
+          ),
+          lovePoints: (prev.lovePoints || 0) + 3,
+        }),
+        false,
+        600
+      );
+    },
+    [mutateData, role]
+  );
+
+  const deleteSharedMemory = useCallback(
+    (id: string) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          sharedMemories: prev.sharedMemories.filter((m) => m.id !== id),
+        }),
+        false
+      );
+    },
+    [mutateData]
+  );
+
+  // Love Pokes
+  const sendLovePoke = useCallback(
+    (payload: { type: string; emoji: string; label: string; alsoSendToChat?: boolean }) => {
+      const now = new Date().toISOString();
+      const id = `poke-${Date.now().toString(36)}`;
+      mutateData(
+        (prev) => ({
+          ...prev,
+          lovePokes: [
+            { id, from: role, type: payload.type, emoji: payload.emoji, label: payload.label, timestamp: now },
+            ...prev.lovePokes,
+          ].slice(0, 30),
+          chatMessages: payload.alsoSendToChat
+            ? [
+                ...prev.chatMessages,
+                {
+                  id: `msg-${id}`,
+                  sender: role,
+                  text: `${payload.emoji} ${role === 'nhi' ? 'Nhi' : 'Phúc'} vừa gửi: ${payload.label}!`,
+                  liked: false,
+                  timestamp: now,
+                },
+              ].slice(-80)
+            : prev.chatMessages,
+          lovePoints: (prev.lovePoints || 0) + 5,
+        }),
+        false,
+        400
+      );
+    },
+    [mutateData, role]
+  );
+
+  // Daily Couple Question
+  const saveDailyAnswer = useCallback(
+    (date: string, questionId: string, text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const cur = prev.dailyAnswers[date] || {
+            questionId,
+            date,
+            updatedAt: now,
+          };
+          return {
+            ...prev,
+            dailyAnswers: {
+              ...prev.dailyAnswers,
+              [date]: {
+                ...cur,
+                questionId,
+                [role]: clean,
+                updatedAt: now,
+              },
+            },
+            lovePoints: (prev.lovePoints || 0) + 10,
+          };
+        },
+        false,
+        600
+      );
+    },
+    [mutateData, role]
+  );
+
+  // Love Coupons
+  const addCoupon = useCallback(
+    (title: string, emoji: string) => {
+      const clean = title.trim();
+      if (!clean) return;
+      const newCp: LoveCoupon = {
+        id: `cp-${Date.now().toString(36)}`,
+        title: clean,
+        emoji: emoji || '🎟️',
+        from: role,
+        redeemed: false,
+        createdAt: new Date().toISOString(),
+      };
+      mutateData((prev) => ({ ...prev, coupons: [newCp, ...prev.coupons] }), false);
+    },
+    [mutateData, role]
+  );
+
+  const redeemCoupon = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const target = prev.coupons.find((c) => c.id === id);
+          if (!target || target.redeemed) return prev;
+          return {
+            ...prev,
+            coupons: prev.coupons.map((c) =>
+              c.id === id ? { ...c, redeemed: true, redeemedAt: now } : c
+            ),
+            chatMessages: [
+              ...prev.chatMessages,
+              {
+                id: `msg-cp-${Date.now().toString(36)}`,
+                sender: role,
+                text: `🎟️ ${role === 'nhi' ? 'Nhi' : 'Phúc'} vừa dùng phiếu quà: "${target.emoji} ${target.title}"! Nhớ thực hiện nha 💖`,
+                liked: true,
+                timestamp: now,
+              },
+            ].slice(-80),
+            lovePoints: (prev.lovePoints || 0) + 10,
+          };
+        },
+        false,
+        500
+      );
+    },
+    [mutateData, role]
+  );
+
+  const deleteCoupon = useCallback(
+    (id: string) => {
+      mutateData((prev) => ({ ...prev, coupons: prev.coupons.filter((c) => c.id !== id) }), false);
+    },
+    [mutateData]
+  );
+
+  // Bucket List
+  const addBucketItem = useCallback(
+    (title: string, emoji: string) => {
+      const clean = title.trim();
+      if (!clean) return;
+      const newItem: BucketItem = {
+        id: `bl-${Date.now().toString(36)}`,
+        title: clean,
+        emoji: emoji || '✨',
+        done: false,
+        createdBy: role,
+        createdAt: new Date().toISOString(),
+      };
+      mutateData((prev) => ({ ...prev, bucketList: [newItem, ...prev.bucketList] }), false);
+    },
+    [mutateData, role]
+  );
+
+  const toggleBucketItem = useCallback(
+    (id: string) => {
+      mutateData((prev) => {
+        const target = prev.bucketList.find((b) => b.id === id);
+        if (!target) return prev;
+        const nextDone = !target.done;
+        return {
+          ...prev,
+          bucketList: prev.bucketList.map((b) =>
+            b.id === id ? { ...b, done: nextDone, doneDate: nextDone ? todayKey() : undefined } : b
+          ),
+          lovePoints: (prev.lovePoints || 0) + (nextDone ? 15 : 0),
+        };
+      }, false);
+    },
+    [mutateData]
+  );
+
+  const deleteBucketItem = useCallback(
+    (id: string) => {
+      mutateData(
+        (prev) => ({ ...prev, bucketList: prev.bucketList.filter((b) => b.id !== id) }),
+        false
+      );
+    },
+    [mutateData]
+  );
+
+  // Quick photo sender (used by 6-hour reminder modal)
+  const sendQuickPhoto = useCallback(
+    (photoDataUrl: string, caption: string, saveToMemories: boolean) => {
+      const now = new Date().toISOString();
+      const id = `qp-${Date.now().toString(36)}`;
+      mutateData(
+        (prev) => ({
+          ...prev,
+          chatMessages: [
+            ...prev.chatMessages,
+            {
+              id: `msg-${id}`,
+              sender: role,
+              text: caption,
+              photoDataUrl,
+              liked: false,
+              timestamp: now,
+            },
+          ].slice(-80),
+          sharedMemories: saveToMemories
+            ? [
+                {
+                  id: `mem-${id}`,
+                  photoDataUrl,
+                  caption,
+                  tag: 'Cập nhật 6h',
+                  date: todayKey(),
+                  uploadedBy: role,
+                  likes: 1,
+                  comments: [],
+                  timestamp: now,
+                },
+                ...prev.sharedMemories,
+              ].slice(0, 20)
+            : prev.sharedMemories,
+          lovePoints: (prev.lovePoints || 0) + 12,
+        }),
+        false,
+        400
+      );
+    },
+    [mutateData, role]
+  );
+
   const today = todayKey();
   const hasCheckedInToday = data.checkIns.some((c) => c.date === today);
   const todayCheckIn = data.checkIns.find((c) => c.date === today) || null;
+
+  // Most recent timestamp of a photo sent by current role
+  const photoTimestamps: number[] = [];
+  if (role === 'nhi' && data.checkIns[0]) {
+    photoTimestamps.push(new Date(data.checkIns[0].timestamp).getTime());
+  }
+  for (const m of data.sharedMemories) {
+    if (m.uploadedBy === role) photoTimestamps.push(new Date(m.timestamp).getTime());
+  }
+  for (const cm of data.chatMessages) {
+    if (cm.sender === role && cm.photoDataUrl) photoTimestamps.push(new Date(cm.timestamp).getTime());
+  }
+  const lastMyPhotoTimestamp =
+    photoTimestamps.length > 0 ? Math.max(...photoTimestamps.filter((n) => Number.isFinite(n))) : null;
 
   return {
     data,
@@ -1028,6 +1414,7 @@ export function useStudyStore() {
     setRole,
     hasCheckedInToday,
     todayCheckIn,
+    lastMyPhotoTimestamp,
     syncConfig,
     syncStatus,
     syncError,
@@ -1056,6 +1443,19 @@ export function useStudyStore() {
     updateTogetherRoom,
     addPlaylistItem,
     deletePlaylistItem,
+    addSharedMemory,
+    likeSharedMemory,
+    commentSharedMemory,
+    deleteSharedMemory,
+    sendLovePoke,
+    saveDailyAnswer,
+    addCoupon,
+    redeemCoupon,
+    deleteCoupon,
+    addBucketItem,
+    toggleBucketItem,
+    deleteBucketItem,
+    sendQuickPhoto,
     sendChatMessage,
     toggleLikeMessage,
     pullNow,

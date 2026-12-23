@@ -1,13 +1,19 @@
 import type {
   AppData,
+  BucketItem,
   ChatMessage,
   CheckInRecord,
+  DailyQuestionAnswer,
   DailyStudyLog,
   DailyWellness,
   GitHubSyncConfig,
+  LoveCoupon,
+  LovePoke,
   MediaItem,
+  MemoryComment,
   PackProgress,
   ScheduleItem,
+  SharedMemory,
   StudyPack,
   TodoItem,
 } from '../types/study';
@@ -359,6 +365,100 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     playlist: Array.from(playlistMap.values()),
   };
 
+  // Shared memories (merge likes max & comments union, newest first, cap 20)
+  const memMap = new Map<string, SharedMemory>();
+  for (const m of [...(remote.sharedMemories || []), ...(local.sharedMemories || [])]) {
+    if (!m || !m.id) continue;
+    const prev = memMap.get(m.id);
+    if (!prev) {
+      memMap.set(m.id, m);
+    } else {
+      const cMap = new Map<string, MemoryComment>();
+      for (const c of [...(prev.comments || []), ...(m.comments || [])]) {
+        if (c && c.id) cMap.set(c.id, c);
+      }
+      memMap.set(m.id, {
+        ...prev,
+        ...m,
+        likes: Math.max(prev.likes || 0, m.likes || 0),
+        comments: Array.from(cMap.values()).sort((a, b) =>
+          (a.timestamp || '').localeCompare(b.timestamp || '')
+        ),
+      });
+    }
+  }
+  const sharedMemories = Array.from(memMap.values())
+    .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+    .slice(0, 20);
+
+  // Love pokes (dedup by id, newest first, cap 30)
+  const pokeMap = new Map<string, LovePoke>();
+  for (const p of [...(remote.lovePokes || []), ...(local.lovePokes || [])]) {
+    if (p && p.id) pokeMap.set(p.id, p);
+  }
+  const lovePokes = Array.from(pokeMap.values())
+    .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+    .slice(0, 30);
+
+  // Daily question answers (merge nhi & phuc per date)
+  const dailyAnswers: Record<string, DailyQuestionAnswer> = {};
+  const allAnsDates = uniqueStrings(
+    Object.keys(remote.dailyAnswers || {}),
+    Object.keys(local.dailyAnswers || {})
+  );
+  for (const d of allAnsDates) {
+    const r = remote.dailyAnswers?.[d];
+    const l = local.dailyAnswers?.[d];
+    if (!r && l) dailyAnswers[d] = l;
+    else if (r && !l) dailyAnswers[d] = r;
+    else if (r && l) {
+      const useLocal = (l.updatedAt || '') >= (r.updatedAt || '');
+      dailyAnswers[d] = {
+        questionId: useLocal ? l.questionId : r.questionId,
+        date: d,
+        nhi: (useLocal ? l.nhi : r.nhi) ?? r.nhi ?? l.nhi,
+        phuc: (useLocal ? l.phuc : r.phuc) ?? r.phuc ?? l.phuc,
+        updatedAt: useLocal ? l.updatedAt : r.updatedAt,
+      };
+    }
+  }
+
+  // Coupons (dedup by id, OR redeemed)
+  const couponMap = new Map<string, LoveCoupon>();
+  for (const c of [...(remote.coupons || []), ...(local.coupons || [])]) {
+    if (!c || !c.id) continue;
+    const prev = couponMap.get(c.id);
+    if (!prev) couponMap.set(c.id, c);
+    else {
+      couponMap.set(c.id, {
+        ...prev,
+        ...c,
+        redeemed: Boolean(prev.redeemed || c.redeemed),
+        redeemedAt: c.redeemedAt || prev.redeemedAt,
+      });
+    }
+  }
+  const coupons = Array.from(couponMap.values());
+
+  // Bucket list (dedup by id, OR done)
+  const bucketMap = new Map<string, BucketItem>();
+  for (const b of [...(remote.bucketList || []), ...(local.bucketList || [])]) {
+    if (!b || !b.id) continue;
+    const prev = bucketMap.get(b.id);
+    if (!prev) bucketMap.set(b.id, b);
+    else {
+      bucketMap.set(b.id, {
+        ...prev,
+        ...b,
+        done: Boolean(prev.done || b.done),
+        doneDate: b.doneDate || prev.doneDate,
+      });
+    }
+  }
+  const bucketList = Array.from(bucketMap.values());
+
+  const lovePoints = Math.max(remote.lovePoints || 0, local.lovePoints || 0);
+
   // CoupleMeta
   const rMeta = remote.coupleMeta;
   const lMeta = local.coupleMeta;
@@ -389,6 +489,12 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     partnerStatuses: { nhi: nhiStatus, phuc: phucStatus },
     locations,
     togetherRoom,
+    sharedMemories,
+    lovePokes,
+    dailyAnswers,
+    coupons,
+    bucketList,
+    lovePoints,
     coupleMeta,
   };
 }

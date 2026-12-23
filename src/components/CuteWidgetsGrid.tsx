@@ -65,6 +65,7 @@ interface CuteWidgetsGridProps {
   onOpenStats: () => void;
   onOpenTogether: () => void;
   onOpenLocation: () => void;
+  onOpenLove: () => void;
 }
 
 const MOODS = ['😊 Vui', '🔥 Cháy', '🥺 Mệt', '😴 Buồn ngủ', '🥰 Nhớ anh'];
@@ -113,6 +114,7 @@ export function CuteWidgetsGrid({
   onOpenStats,
   onOpenTogether,
   onOpenLocation,
+  onOpenLove,
 }: CuteWidgetsGridProps) {
   const today = todayKey();
   const jsDay = new Date().getDay();
@@ -650,25 +652,43 @@ export function CuteWidgetsGrid({
           )}
         </div>
 
-        {/* WIDGET 7: VỊ TRÍ & XEM CHUNG NHANH */}
-        <div className="cute-card p-4 sm:p-5 md:col-span-2 lg:col-span-3 min-w-0 max-w-full overflow-hidden bg-gradient-to-r from-sky-50/80 via-white to-pink-50/80 border-sky-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 items-center">
+        {/* WIDGET 7: VỊ TRÍ, XEM CHUNG & HOẠT ĐỘNG NHANH */}
+        <div className="cute-card p-4 sm:p-5 md:col-span-2 lg:col-span-3 min-w-0 max-w-full overflow-hidden bg-gradient-to-r from-sky-50/80 via-white to-pink-50/80 border-sky-200/80 grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+          <button
+            onClick={onOpenLove}
+            className="cute-btn w-full min-w-0 overflow-hidden flex items-center gap-3 text-left bg-white/90 hover:bg-rose-50/70 border border-rose-200 rounded-2xl p-3.5 cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <Heart className="w-5 h-5 fill-rose-400" />
+            </div>
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <div className="font-display font-bold text-sm text-rose-900 truncate">
+                Hoạt động 2 đứa 💞
+              </div>
+              <p className="text-xs text-rose-700/85 truncate">
+                Vòng quay • Coupon • Vẽ tranh • Q&A
+              </p>
+            </div>
+            <ChevronRight className="w-4 h-4 text-rose-400 shrink-0" />
+          </button>
+
           <button
             onClick={onOpenLocation}
             className="cute-btn w-full min-w-0 overflow-hidden flex items-center gap-3 text-left bg-white/90 hover:bg-sky-50/70 border border-sky-200 rounded-2xl p-3.5 cursor-pointer"
           >
-            <div className="w-11 h-11 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
-              <MapPin className="w-6 h-6" />
+            <div className="w-10 h-10 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+              <MapPin className="w-5 h-5" />
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="font-display font-bold text-sm text-sky-900 truncate">
-                Vị trí 2 đứa hiện tại 📍
+                Vị trí 2 đứa 📍
               </div>
               <p className="text-xs text-sky-700/85 truncate">
                 {distanceKm !== null
                   ? distanceKm < 0.1
-                    ? '🥰 Hai đứa đang ở ngay cạnh nhau!'
-                    : `💕 Cách nhau ${distanceKm.toFixed(2)} km • Xem bản đồ`
-                  : 'Chia sẻ GPS & xem bản đồ Phúc ↔ Nhi'}
+                    ? '🥰 Đang ở ngay cạnh nhau!'
+                    : `💕 Cách nhau ${distanceKm.toFixed(2)} km`
+                  : 'Chia sẻ GPS & xem bản đồ'}
               </p>
             </div>
             <ChevronRight className="w-4 h-4 text-sky-400 shrink-0" />
@@ -678,15 +698,15 @@ export function CuteWidgetsGrid({
             onClick={onOpenTogether}
             className="cute-btn w-full min-w-0 overflow-hidden flex items-center gap-3 text-left bg-white/90 hover:bg-pink-50/70 border border-pink-200 rounded-2xl p-3.5 cursor-pointer"
           >
-            <div className="w-11 h-11 rounded-2xl bg-pink-100 text-pink-600 flex items-center justify-center shrink-0">
-              <Film className="w-6 h-6" />
+            <div className="w-10 h-10 rounded-2xl bg-pink-100 text-pink-600 flex items-center justify-center shrink-0">
+              <Film className="w-5 h-5" />
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="font-display font-bold text-sm text-rose-900 truncate">
-                Xem YouTube • Nghe nhạc • Học chung 🎬
+                Xem chung • Nhạc 🎬
               </div>
               <p className="text-xs text-rose-700/85 truncate">
-                Đang phát: {togetherRoom.currentTitle}
+                {togetherRoom.currentTitle}
               </p>
             </div>
             <ChevronRight className="w-4 h-4 text-pink-400 shrink-0" />

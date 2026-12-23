@@ -177,10 +177,67 @@ export interface CountdownItem {
   emoji: string;
 }
 
+export interface MemoryComment {
+  id: string;
+  sender: UserRole;
+  text: string;
+  timestamp: string;
+}
+
+export interface SharedMemory {
+  id: string;
+  photoDataUrl: string;
+  caption: string;
+  tag: string;
+  date: string; // YYYY-MM-DD
+  uploadedBy: UserRole;
+  likes: number;
+  comments: MemoryComment[];
+  timestamp: string;
+}
+
+export interface LovePoke {
+  id: string;
+  from: UserRole;
+  type: string;
+  emoji: string;
+  label: string;
+  timestamp: string;
+}
+
+export interface DailyQuestionAnswer {
+  questionId: string;
+  date: string;
+  nhi?: string;
+  phuc?: string;
+  updatedAt: string;
+}
+
+export interface LoveCoupon {
+  id: string;
+  title: string;
+  emoji: string;
+  from: UserRole;
+  redeemed: boolean;
+  redeemedAt?: string;
+  createdAt: string;
+}
+
+export interface BucketItem {
+  id: string;
+  title: string;
+  emoji: string;
+  done: boolean;
+  doneDate?: string;
+  createdBy: UserRole;
+  createdAt: string;
+}
+
 export interface CoupleMeta {
   anniversaryDate: string; // YYYY-MM-DD
   dailyGoalMinutes: number;
   waterReminderMinutes: number;
+  photoReminderHours?: number;
   countdowns: CountdownItem[];
   updatedAt?: string;
 }
@@ -200,6 +257,12 @@ export interface AppData {
   partnerStatuses: { nhi: PartnerStatus; phuc: PartnerStatus };
   locations: { nhi?: PartnerLocation; phuc?: PartnerLocation };
   togetherRoom: TogetherRoom;
+  sharedMemories: SharedMemory[];
+  lovePokes: LovePoke[];
+  dailyAnswers: Record<string, DailyQuestionAnswer>;
+  coupons: LoveCoupon[];
+  bucketList: BucketItem[];
+  lovePoints: number;
   coupleMeta: CoupleMeta;
 }
 
@@ -221,5 +284,6 @@ export type AppView =
   | 'stats'
   | 'together'
   | 'location'
-  | 'chat';
+  | 'chat'
+  | 'love';
 export type WorkspaceTab = 'lessons' | 'mindmap' | 'flashcards' | 'quiz';

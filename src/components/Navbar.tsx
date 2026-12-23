@@ -10,6 +10,7 @@ import {
   MapPin,
   MessageCircleHeart,
   Sparkles,
+  HeartHandshake,
 } from 'lucide-react';
 import { assetUrl, STICKERS } from '../data/memories';
 import type { AppView, SyncStatus, UserRole } from '../types/study';
@@ -117,6 +118,10 @@ export function Navbar({
               <BarChart3 className="w-3.5 h-3.5" />
               Lịch & Todo
             </button>
+            <button onClick={() => onNavigate('love')} className={navBtnClass(currentView === 'love')}>
+              <HeartHandshake className="w-3.5 h-3.5" />
+              Hoạt động
+            </button>
             <button onClick={() => onNavigate('together')} className={navBtnClass(currentView === 'together')}>
               <Film className="w-3.5 h-3.5" />
               Xem chung
@@ -185,24 +190,26 @@ export function Navbar({
           Lịch & Todo
         </button>
         <button
+          onClick={() => onNavigate('love')}
+          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
+            currentView === 'love'
+              ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-sm'
+              : 'text-rose-800/65'
+          }`}
+        >
+          <HeartHandshake className="w-4 h-4" />
+          Hoạt động
+        </button>
+        <button
           onClick={() => onNavigate('together')}
           className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
             currentView === 'together'
-              ? 'bg-gradient-to-r from-pink-400 to-violet-400 text-white shadow-sm'
+              ? 'bg-violet-100 text-violet-700'
               : 'text-rose-800/65'
           }`}
         >
           <Film className="w-4 h-4" />
           Xem chung
-        </button>
-        <button
-          onClick={() => onNavigate('location')}
-          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
-            currentView === 'location' ? 'bg-sky-100 text-sky-700' : 'text-rose-800/65'
-          }`}
-        >
-          <MapPin className="w-4 h-4" />
-          Vị trí
         </button>
         <button
           onClick={() => onNavigate('chat')}

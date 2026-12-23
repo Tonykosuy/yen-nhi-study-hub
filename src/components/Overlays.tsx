@@ -450,6 +450,178 @@ export function WaterReminderToast({ open, onDrink, onSnooze }: WaterReminderToa
   );
 }
 
+/* ==================== 5. 6-HOUR PHOTO REMINDER MODAL ==================== */
+interface PhotoReminderModalProps {
+  open: boolean;
+  role: 'nhi' | 'phuc';
+  hoursLimit: number;
+  onSendPhoto: (photoDataUrl: string, caption: string, saveToMemories: boolean) => void;
+  onSnooze: () => void;
+  onClose: () => void;
+}
+
+export function PhotoReminderModal({
+  open,
+  role,
+  hoursLimit,
+  onSendPhoto,
+  onSnooze,
+  onClose,
+}: PhotoReminderModalProps) {
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [caption, setCaption] = useState(
+    role === 'nhi'
+      ? 'Ảnh cập nhật cho Phúc đỡ nhớ nè 💖'
+      : 'Ảnh cập nhật cho Yến Nhi xem nè 💙'
+  );
+  const [saveMem, setSaveMem] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  if (!open) return null;
+
+  const partnerName = role === 'nhi' ? 'Phúc' : 'Nhi';
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setError(null);
+    try {
+      const compressed = await compressImageFile(f, 680, 0.74);
+      setPhotoUrl(compressed);
+    } catch {
+      setError('Không đọc được file ảnh, thử tấm khác nhé!');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSend = () => {
+    if (!photoUrl) {
+      setError('Chọn 1 tấm ảnh dễ thương trước khi gửi nha!');
+      return;
+    }
+    onSendPhoto(photoUrl, caption.trim() || `Ảnh gửi ${partnerName} 💖`, saveMem);
+    setPhotoUrl(null);
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-rose-950/55 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onSnooze}
+    >
+      <div
+        className="bg-white border-2 border-pink-200 rounded-[2rem] shadow-2xl max-w-md w-full p-6 space-y-4 relative animate-pop-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={onSnooze}
+          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full hover:bg-pink-100 text-rose-400 flex items-center justify-center cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        <div className="text-center space-y-2">
+          <img
+            src={assetUrl(STICKERS.hug)}
+            alt="Nhắc gửi ảnh"
+            className="w-24 h-24 mx-auto object-contain sticker-img animate-float"
+          />
+          <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-700 text-xs font-bold px-3 py-1 rounded-full">
+            <Camera className="w-3.5 h-3.5" />
+            Nhắc nhở mỗi {hoursLimit} tiếng
+          </span>
+          <h3 className="font-display text-xl sm:text-2xl font-bold text-rose-900">
+            🥺 Đã {hoursLimit} tiếng chưa gửi ảnh rồi nè!
+          </h3>
+          <p className="text-xs text-rose-700/85 leading-relaxed">
+            Chụp hoặc chọn 1 tấm ảnh dễ thương gửi cho <strong>{partnerName}</strong> đỡ nhớ đi nào 📸💖
+          </p>
+        </div>
+
+        {photoUrl ? (
+          <div className="polaroid max-w-[230px] mx-auto rotate-1">
+            <div className="washi-tape" />
+            <div className="aspect-[4/3] rounded-lg overflow-hidden bg-pink-50">
+              <img src={photoUrl} alt="Ảnh gửi" className="w-full h-full object-cover" />
+            </div>
+            <button
+              onClick={() => setPhotoUrl(null)}
+              className="mt-1.5 text-[11px] font-bold text-rose-400 hover:text-rose-600 w-full text-center cursor-pointer"
+            >
+              Đổi ảnh khác
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="w-full rounded-2xl border-2 border-dashed border-pink-300 bg-pink-50/50 hover:bg-pink-50 py-7 flex flex-col items-center gap-2 cursor-pointer transition-colors"
+          >
+            <ImagePlus className="w-8 h-8 text-pink-500" />
+            <span className="text-xs font-bold text-rose-700">
+              Bấm để chụp / chọn ảnh gửi {partnerName}
+            </span>
+          </button>
+        )}
+
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          capture="user"
+          className="hidden"
+          onChange={handleFile}
+        />
+
+        <input
+          type="text"
+          value={caption}
+          onChange={(e) => setCaption(e.target.value)}
+          placeholder="Viết vài chữ dễ thương kèm theo..."
+          className="w-full px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-xs"
+        />
+
+        <label className="flex items-center gap-2 text-xs font-semibold text-rose-700 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={saveMem}
+            onChange={(e) => setSaveMem(e.target.checked)}
+            className="w-4 h-4 accent-pink-500"
+          />
+          Lưu luôn tấm này vào Góc Kỷ Niệm ✨
+        </label>
+
+        {error && (
+          <p className="text-xs text-rose-600 font-semibold text-center">{error}</p>
+        )}
+
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <button
+            onClick={handleSend}
+            disabled={!photoUrl}
+            className={`cute-btn inline-flex items-center justify-center gap-1.5 font-display font-bold text-sm py-3 rounded-2xl ${
+              photoUrl
+                ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-md cursor-pointer'
+                : 'bg-pink-100 text-pink-300 cursor-not-allowed'
+            }`}
+          >
+            <Send className="w-4 h-4" />
+            Gửi ảnh ngay!
+          </button>
+          <button
+            onClick={onSnooze}
+            className="cute-btn bg-pink-50 hover:bg-pink-100 text-rose-600 text-xs font-bold px-3.5 rounded-2xl cursor-pointer"
+          >
+            Sau 30p
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ==================== 4. FLOATING POMODORO BAR ==================== */
 interface FloatingPomodoroBarProps {
   visible: boolean;

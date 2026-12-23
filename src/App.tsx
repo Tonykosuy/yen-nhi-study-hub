@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Heart } from 'lucide-react';
+import { CoupleActivities } from './components/CoupleActivities';
 import { CoupleChat } from './components/CoupleChat';
 import { Dashboard } from './components/Dashboard';
 import { GeminiImporter } from './components/GeminiImporter';
@@ -10,6 +11,7 @@ import { Navbar } from './components/Navbar';
 import {
   FloatingPomodoroBar,
   MandatoryBreakModal,
+  PhotoReminderModal,
   StudyCheckInGate,
   WaterReminderToast,
 } from './components/Overlays';
@@ -29,9 +31,12 @@ export function App() {
   const [checkInModalOpen, setCheckInModalOpen] = useState(false);
 
   const isGateLocked = store.role === 'nhi' && !store.hasCheckedInToday;
+  const photoReminderHours = store.data.coupleMeta.photoReminderHours || 6;
 
   const timers = useWellnessTimers({
     waterReminderMinutes: store.data.coupleMeta.waterReminderMinutes || 30,
+    photoReminderHours,
+    lastPhotoTimestamp: store.lastMyPhotoTimestamp,
     enabled: !isGateLocked,
     onLogStudyMinute: (incrementPomodoro) => store.logStudyMinutes(1, incrementPomodoro),
     onAddWater: store.addWaterCup,
@@ -87,6 +92,7 @@ export function App() {
       onOpenStats={() => handleNavigate('stats')}
       onOpenTogether={() => handleNavigate('together')}
       onOpenLocation={() => handleNavigate('location')}
+      onOpenLove={() => handleNavigate('love')}
       onOpenCheckInModal={() => setCheckInModalOpen(true)}
       pomoMode={timers.pomoMode}
       secondsLeft={timers.secondsLeft}
@@ -165,6 +171,26 @@ export function App() {
           />
         )}
 
+        {view === 'love' && (
+          <CoupleActivities
+            data={store.data}
+            role={store.role}
+            secondsUntilPhoto={timers.secondsUntilPhoto}
+            photoReminderHours={photoReminderHours}
+            onTriggerPhotoReminder={timers.triggerPhotoReminderNow}
+            onSendPoke={store.sendLovePoke}
+            onSaveDailyAnswer={store.saveDailyAnswer}
+            onAddCoupon={store.addCoupon}
+            onRedeemCoupon={store.redeemCoupon}
+            onDeleteCoupon={store.deleteCoupon}
+            onAddBucket={store.addBucketItem}
+            onToggleBucket={store.toggleBucketItem}
+            onDeleteBucket={store.deleteBucketItem}
+            onSendChat={store.sendChatMessage}
+            onAddMemory={store.addSharedMemory}
+          />
+        )}
+
         {view === 'together' && (
           <TogetherHub
             room={store.data.togetherRoom}
@@ -209,7 +235,16 @@ export function App() {
           />
         )}
 
-        {view === 'memories' && <MemoriesGallery />}
+        {view === 'memories' && (
+          <MemoriesGallery
+            role={store.role}
+            sharedMemories={store.data.sharedMemories}
+            onAddMemory={store.addSharedMemory}
+            onLikeMemory={store.likeSharedMemory}
+            onCommentMemory={store.commentSharedMemory}
+            onDeleteMemory={store.deleteSharedMemory}
+          />
+        )}
       </main>
 
       <footer className="text-center py-6 pb-28 lg:pb-6 text-xs text-rose-500/80 flex items-center justify-center gap-1.5">
@@ -241,8 +276,17 @@ export function App() {
         onDrinkWater={store.addWaterCup}
       />
 
+      <PhotoReminderModal
+        open={!isGateLocked && !timers.isBreakLocked && timers.showPhotoReminder}
+        role={store.role}
+        hoursLimit={photoReminderHours}
+        onSendPhoto={store.sendQuickPhoto}
+        onSnooze={timers.snoozePhotoReminder}
+        onClose={timers.dismissPhotoReminder}
+      />
+
       <WaterReminderToast
-        open={!isGateLocked && !timers.isBreakLocked && timers.showWaterReminder}
+        open={!isGateLocked && !timers.isBreakLocked && !timers.showPhotoReminder && timers.showWaterReminder}
         onDrink={timers.drinkWaterNow}
         onSnooze={timers.snoozeWaterReminder}
       />

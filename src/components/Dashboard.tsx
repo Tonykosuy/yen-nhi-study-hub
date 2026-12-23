@@ -39,6 +39,7 @@ interface DashboardProps {
   onOpenStats: () => void;
   onOpenTogether: () => void;
   onOpenLocation: () => void;
+  onOpenLove: () => void;
   onOpenCheckInModal: () => void;
   pomoMode: 'focus' | 'break';
   secondsLeft: number;
@@ -92,6 +93,7 @@ export function Dashboard({
   onOpenStats,
   onOpenTogether,
   onOpenLocation,
+  onOpenLove,
   onOpenCheckInModal,
   pomoMode,
   secondsLeft,
@@ -233,11 +235,17 @@ export function Dashboard({
                 Tạo bài Gemini
               </button>
               <button
+                onClick={onOpenLove}
+                className="cute-btn inline-flex items-center gap-1.5 bg-violet-50 hover:bg-violet-100 text-violet-700 border-2 border-violet-200 font-display font-bold px-4 py-3 rounded-2xl cursor-pointer text-sm"
+              >
+                💞 Hoạt động
+              </button>
+              <button
                 onClick={onOpenMemories}
                 className="cute-btn inline-flex items-center gap-1.5 bg-white hover:bg-pink-50 text-rose-700 border-2 border-pink-200 font-display font-bold px-4 py-3 rounded-2xl cursor-pointer text-sm"
               >
                 <Heart className="w-4 h-4 text-rose-400" />
-                Góc Kỷ Niệm
+                Kỷ niệm
               </button>
             </div>
 
@@ -357,6 +365,7 @@ export function Dashboard({
         onOpenStats={onOpenStats}
         onOpenTogether={onOpenTogether}
         onOpenLocation={onOpenLocation}
+        onOpenLove={onOpenLove}
       />
 
       {/* Study Library */}
