@@ -8,31 +8,104 @@ import {
 } from '../services/githubSync';
 import type {
   AppData,
+  ChatMessage,
+  CoupleMeta,
   GitHubSyncConfig,
   PackProgress,
   QuizAttempt,
+  ScheduleItem,
   StudyPack,
   SyncStatus,
+  UserRole,
 } from '../types/study';
 
 const DATA_STORAGE_KEY = 'yen_nhi_study_data_v1';
 const CONFIG_STORAGE_KEY = 'yen_nhi_github_config_v1';
+const ROLE_STORAGE_KEY = 'yen_nhi_active_role_v1';
 
-function todayKey(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+export function todayKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
 
 function yesterdayKey(): string {
   const d = new Date();
   d.setDate(d.getDate() - 1);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return todayKey(d);
+}
+
+function defaultCoupleMeta(): CoupleMeta {
+  const nextMonth = new Date();
+  nextMonth.setDate(nextMonth.getDate() + 14);
+  const dateNight = new Date();
+  dateNight.setDate(dateNight.getDate() + 4);
+  return {
+    anniversaryDate: '2026-02-14',
+    dailyGoalMinutes: 60,
+    waterReminderMinutes: 30,
+    countdowns: [
+      {
+        id: 'cd-date',
+        title: 'Buổi hẹn hò đi ăn ramen 🍜',
+        targetDate: todayKey(dateNight),
+        emoji: '💕',
+      },
+      {
+        id: 'cd-exam',
+        title: 'Kỳ thi sắp tới — Tự tin 10 điểm!',
+        targetDate: todayKey(nextMonth),
+        emoji: '🎯',
+      },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function defaultSchedule(): ScheduleItem[] {
+  return [
+    {
+      id: 'sch-1',
+      dayOfWeek: 0,
+      time: '19:30',
+      title: 'Ôn 1 phần kiến thức & sơ đồ tư duy',
+      subject: 'Hằng ngày',
+      doneDates: [],
+      color: 'pink',
+    },
+    {
+      id: 'sch-2',
+      dayOfWeek: 0,
+      time: '20:30',
+      title: 'Làm 10–15 câu trắc nghiệm trộn đề',
+      subject: 'Ôn tập',
+      doneDates: [],
+      color: 'lavender',
+    },
+    {
+      id: 'sch-3',
+      dayOfWeek: 0,
+      time: '22:00',
+      title: 'Lật flashcard nhẹ nhàng rồi đi ngủ sớm',
+      subject: 'Ngủ ngon',
+      doneDates: [],
+      color: 'mint',
+    },
+  ];
+}
+
+function defaultChatMessages(): ChatMessage[] {
+  return [
+    {
+      id: 'msg-welcome',
+      sender: 'phuc',
+      text: 'Chào em bé Vũ Hà Yến Nhi! Nhớ uống đủ nước, học 25 phút là nghỉ 5 phút và nhắn cho anh mỗi khi mỏi nha 💖',
+      stickerKey: 'hug',
+      liked: true,
+      timestamp: new Date().toISOString(),
+    },
+  ];
 }
 
 function createInitialData(): AppData {
@@ -46,6 +119,44 @@ function createInitialData(): AppData {
     },
     packs: [SAMPLE_STUDY_PACK],
     progress: {},
+    studyLogs: {},
+    wellness: {
+      [todayKey()]: { waterCups: 0, waterGoal: 8, mood: '🥰 Nhớ anh' },
+    },
+    checkIns: [],
+    chatMessages: defaultChatMessages(),
+    schedule: defaultSchedule(),
+    coupleMeta: defaultCoupleMeta(),
+  };
+}
+
+function normalizeLoadedData(parsed: Partial<AppData>): AppData {
+  const base = createInitialData();
+  return {
+    version: 1,
+    updatedAt: parsed.updatedAt || base.updatedAt,
+    streak: parsed.streak || base.streak,
+    packs: Array.isArray(parsed.packs) ? parsed.packs : base.packs,
+    progress: parsed.progress || {},
+    studyLogs: parsed.studyLogs || {},
+    wellness: parsed.wellness || base.wellness,
+    checkIns: Array.isArray(parsed.checkIns) ? parsed.checkIns : [],
+    chatMessages:
+      Array.isArray(parsed.chatMessages) && parsed.chatMessages.length > 0
+        ? parsed.chatMessages
+        : base.chatMessages,
+    schedule: Array.isArray(parsed.schedule) ? parsed.schedule : base.schedule,
+    coupleMeta: parsed.coupleMeta
+      ? {
+          anniversaryDate: parsed.coupleMeta.anniversaryDate || '2026-02-14',
+          dailyGoalMinutes: parsed.coupleMeta.dailyGoalMinutes || 60,
+          waterReminderMinutes: parsed.coupleMeta.waterReminderMinutes || 30,
+          countdowns: Array.isArray(parsed.coupleMeta.countdowns)
+            ? parsed.coupleMeta.countdowns
+            : base.coupleMeta.countdowns,
+          updatedAt: parsed.coupleMeta.updatedAt || base.coupleMeta.updatedAt,
+        }
+      : base.coupleMeta,
   };
 }
 
@@ -64,15 +175,9 @@ function loadLocalData(): AppData {
   try {
     const raw = localStorage.getItem(DATA_STORAGE_KEY);
     if (!raw) return createInitialData();
-    const parsed = JSON.parse(raw) as AppData;
-    if (!parsed || !Array.isArray(parsed.packs)) return createInitialData();
-    return {
-      version: 1,
-      updatedAt: parsed.updatedAt || new Date().toISOString(),
-      streak: parsed.streak || { current: 0, best: 0, lastStudyDate: null },
-      packs: parsed.packs,
-      progress: parsed.progress || {},
-    };
+    const parsed = JSON.parse(raw) as Partial<AppData>;
+    if (!parsed || typeof parsed !== 'object') return createInitialData();
+    return normalizeLoadedData(parsed);
   } catch {
     return createInitialData();
   }
@@ -112,6 +217,15 @@ function loadSyncConfig(): GitHubSyncConfig {
   }
 }
 
+function loadRole(): UserRole {
+  try {
+    const r = localStorage.getItem(ROLE_STORAGE_KEY);
+    return r === 'phuc' ? 'phuc' : 'nhi';
+  } catch {
+    return 'nhi';
+  }
+}
+
 function bumpStreak(streak: AppData['streak']): AppData['streak'] {
   const today = todayKey();
   if (streak.lastStudyDate === today) {
@@ -127,6 +241,7 @@ function bumpStreak(streak: AppData['streak']): AppData['streak'] {
 
 export function useStudyStore() {
   const [data, setData] = useState<AppData>(loadLocalData);
+  const [role, setRoleState] = useState<UserRole>(loadRole);
   const [syncConfig, setSyncConfig] = useState<GitHubSyncConfig>(loadSyncConfig);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     isConfigValid(loadSyncConfig()) ? 'idle' : 'offline'
@@ -157,6 +272,15 @@ export function useStudyStore() {
       // Ignore storage errors
     }
   }, [syncConfig]);
+
+  const setRole = useCallback((next: UserRole) => {
+    setRoleState(next);
+    try {
+      localStorage.setItem(ROLE_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const pushNow = useCallback(async (overrideConfig?: GitHubSyncConfig) => {
     const cfg = overrideConfig ?? configRef.current;
@@ -195,20 +319,19 @@ export function useStudyStore() {
       const remote = await pullFromGitHub(cfg);
       shaRef.current = remote.sha;
       if (remote.data) {
-        const merged = mergeAppData(remote.data, dataRef.current);
+        const merged = mergeAppData(normalizeLoadedData(remote.data), dataRef.current);
         setData(merged);
         dataRef.current = merged;
         const now = new Date().toISOString();
         setLastSyncedAt(now);
         setSyncStatus('synced');
         return { ok: true, message: 'Đã tải & gộp dữ liệu mới nhất từ GitHub! ✨' };
-      } else {
-        setSyncStatus('idle');
-        return {
-          ok: true,
-          message: 'File dữ liệu chưa có trên GitHub — em bé bấm "Lưu lên GitHub" để khởi tạo nhé!',
-        };
       }
+      setSyncStatus('idle');
+      return {
+        ok: true,
+        message: 'File dữ liệu chưa có trên GitHub — em bé bấm "Lưu lên GitHub" để khởi tạo nhé!',
+      };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không tải được dữ liệu từ GitHub.';
       setSyncError(msg);
@@ -217,16 +340,18 @@ export function useStudyStore() {
     }
   }, []);
 
-  const scheduleAutoPush = useCallback(() => {
-    const cfg = configRef.current;
-    if (!cfg.autoSync || !isConfigValid(cfg)) return;
-    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
-    pushTimerRef.current = window.setTimeout(() => {
-      void pushNow();
-    }, 2500);
-  }, [pushNow]);
+  const scheduleAutoPush = useCallback(
+    (delayMs = 2000) => {
+      const cfg = configRef.current;
+      if (!cfg.autoSync || !isConfigValid(cfg)) return;
+      if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = window.setTimeout(() => {
+        void pushNow();
+      }, delayMs);
+    },
+    [pushNow]
+  );
 
-  // Initial pull on mount when configured
   useEffect(() => {
     if (didInitialPullRef.current) return;
     didInitialPullRef.current = true;
@@ -239,7 +364,7 @@ export function useStudyStore() {
   }, [pullNow]);
 
   const mutateData = useCallback(
-    (updater: (prev: AppData) => AppData, shouldBumpStreak = true) => {
+    (updater: (prev: AppData) => AppData, shouldBumpStreak = true, pushDelay = 2000) => {
       setData((prev) => {
         const next = updater(prev);
         return {
@@ -248,35 +373,15 @@ export function useStudyStore() {
           streak: shouldBumpStreak ? bumpStreak(next.streak) : next.streak,
         };
       });
-      scheduleAutoPush();
+      scheduleAutoPush(pushDelay);
     },
     [scheduleAutoPush]
   );
 
+  // Study packs
   const addPack = useCallback(
     (pack: StudyPack) => {
-      mutateData(
-        (prev) => ({
-          ...prev,
-          packs: [pack, ...prev.packs],
-        }),
-        false
-      );
-    },
-    [mutateData]
-  );
-
-  const updatePack = useCallback(
-    (pack: StudyPack) => {
-      mutateData(
-        (prev) => ({
-          ...prev,
-          packs: prev.packs.map((p) =>
-            p.id === pack.id ? { ...pack, updatedAt: new Date().toISOString() } : p
-          ),
-        }),
-        false
-      );
+      mutateData((prev) => ({ ...prev, packs: [pack, ...prev.packs] }), false);
     },
     [mutateData]
   );
@@ -308,11 +413,7 @@ export function useStudyStore() {
           ...prev,
           progress: {
             ...prev.progress,
-            [packId]: {
-              ...cur,
-              completedLessonIds,
-              lastStudiedAt: new Date().toISOString(),
-            },
+            [packId]: { ...cur, completedLessonIds, lastStudiedAt: new Date().toISOString() },
           },
         };
       }, true);
@@ -350,7 +451,6 @@ export function useStudyStore() {
       mutateData((prev) => {
         const cur = prev.progress[attempt.packId] || emptyProgress();
         const scorePct = attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
-
         const wrongSet = new Set(cur.wrongQuestionIds);
         for (const id of answeredCorrectIds) wrongSet.delete(id);
         for (const id of attempt.wrongQuestionIds) wrongSet.add(id);
@@ -369,6 +469,203 @@ export function useStudyStore() {
           },
         };
       }, true);
+    },
+    [mutateData]
+  );
+
+  // Romantic & wellness features
+  const submitCheckIn = useCallback(
+    (photoDataUrl: string, caption: string, subject?: string) => {
+      const now = new Date().toISOString();
+      const date = todayKey();
+      const id = `ci-${Date.now().toString(36)}`;
+      const finalCaption = caption.trim() || 'Em bé điểm danh vào bàn học rồi nè A.Phúc ơi 💖';
+      mutateData(
+        (prev) => ({
+          ...prev,
+          checkIns: [
+            { id, date, timestamp: now, photoDataUrl, caption: finalCaption, subject },
+            ...prev.checkIns,
+          ].slice(0, 18),
+          chatMessages: [
+            ...prev.chatMessages,
+            {
+              id: `msg-${id}`,
+              sender: 'nhi' as UserRole,
+              text: finalCaption,
+              photoDataUrl,
+              isCheckIn: true,
+              liked: false,
+              timestamp: now,
+            },
+          ].slice(-80),
+        }),
+        true,
+        500
+      );
+    },
+    [mutateData]
+  );
+
+  const logStudyMinutes = useCallback(
+    (minutes: number, incrementPomodoro = false) => {
+      const date = todayKey();
+      mutateData((prev) => {
+        const cur = prev.studyLogs[date] || { minutes: 0, pomodoroCount: 0 };
+        return {
+          ...prev,
+          studyLogs: {
+            ...prev.studyLogs,
+            [date]: {
+              minutes: Math.max(0, cur.minutes + minutes),
+              pomodoroCount: cur.pomodoroCount + (incrementPomodoro ? 1 : 0),
+            },
+          },
+        };
+      }, true);
+    },
+    [mutateData]
+  );
+
+  const addWaterCup = useCallback(() => {
+    const date = todayKey();
+    mutateData((prev) => {
+      const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 8 };
+      return {
+        ...prev,
+        wellness: {
+          ...prev.wellness,
+          [date]: {
+            ...cur,
+            waterCups: cur.waterCups + 1,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+    }, false);
+  }, [mutateData]);
+
+  const setWaterGoal = useCallback(
+    (goal: number) => {
+      const date = todayKey();
+      mutateData((prev) => {
+        const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 8 };
+        return {
+          ...prev,
+          wellness: {
+            ...prev.wellness,
+            [date]: { ...cur, waterGoal: Math.max(4, Math.min(16, goal)) },
+          },
+        };
+      }, false);
+    },
+    [mutateData]
+  );
+
+  const setTodayMood = useCallback(
+    (mood: string) => {
+      const date = todayKey();
+      mutateData((prev) => {
+        const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 8 };
+        return {
+          ...prev,
+          wellness: {
+            ...prev.wellness,
+            [date]: { ...cur, mood, updatedAt: new Date().toISOString() },
+          },
+        };
+      }, false);
+    },
+    [mutateData]
+  );
+
+  const updateCoupleMeta = useCallback(
+    (partial: Partial<CoupleMeta>) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          coupleMeta: {
+            ...prev.coupleMeta,
+            ...partial,
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+        false
+      );
+    },
+    [mutateData]
+  );
+
+  const addScheduleItem = useCallback(
+    (item: Omit<ScheduleItem, 'id' | 'doneDates'>) => {
+      const newItem: ScheduleItem = {
+        ...item,
+        id: `sch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        doneDates: [],
+      };
+      mutateData((prev) => ({ ...prev, schedule: [...prev.schedule, newItem] }), false);
+    },
+    [mutateData]
+  );
+
+  const toggleScheduleDone = useCallback(
+    (id: string, dateKeyStr = todayKey()) => {
+      mutateData((prev) => ({
+        ...prev,
+        schedule: prev.schedule.map((s) => {
+          if (s.id !== id) return s;
+          const exists = s.doneDates.includes(dateKeyStr);
+          return {
+            ...s,
+            doneDates: exists
+              ? s.doneDates.filter((d) => d !== dateKeyStr)
+              : [...s.doneDates, dateKeyStr],
+          };
+        }),
+      }), false);
+    },
+    [mutateData]
+  );
+
+  const deleteScheduleItem = useCallback(
+    (id: string) => {
+      mutateData(
+        (prev) => ({ ...prev, schedule: prev.schedule.filter((s) => s.id !== id) }),
+        false
+      );
+    },
+    [mutateData]
+  );
+
+  const sendChatMessage = useCallback(
+    (msg: Omit<ChatMessage, 'id' | 'timestamp'>) => {
+      const newMsg: ChatMessage = {
+        ...msg,
+        id: `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        timestamp: new Date().toISOString(),
+        liked: false,
+      };
+      mutateData(
+        (prev) => ({ ...prev, chatMessages: [...prev.chatMessages, newMsg].slice(-80) }),
+        false,
+        400
+      );
+    },
+    [mutateData]
+  );
+
+  const toggleLikeMessage = useCallback(
+    (id: string) => {
+      mutateData(
+        (prev) => ({
+          ...prev,
+          chatMessages: prev.chatMessages.map((m) =>
+            m.id === id ? { ...m, liked: !m.liked } : m
+          ),
+        }),
+        false,
+        500
+      );
     },
     [mutateData]
   );
@@ -396,11 +693,11 @@ export function useStudyStore() {
   const importJson = useCallback(
     (rawJson: string): { ok: boolean; message: string } => {
       try {
-        const parsed = JSON.parse(rawJson) as AppData;
+        const parsed = JSON.parse(rawJson) as Partial<AppData>;
         if (!parsed || !Array.isArray(parsed.packs)) {
           return { ok: false, message: 'File JSON không đúng định dạng sao lưu.' };
         }
-        const merged = mergeAppData(parsed, dataRef.current);
+        const merged = mergeAppData(normalizeLoadedData(parsed), dataRef.current);
         setData(merged);
         dataRef.current = merged;
         scheduleAutoPush();
@@ -415,19 +712,37 @@ export function useStudyStore() {
     [scheduleAutoPush]
   );
 
+  const today = todayKey();
+  const hasCheckedInToday = data.checkIns.some((c) => c.date === today);
+  const todayCheckIn = data.checkIns.find((c) => c.date === today) || null;
+
   return {
     data,
+    role,
+    setRole,
+    hasCheckedInToday,
+    todayCheckIn,
     syncConfig,
     syncStatus,
     syncError,
     lastSyncedAt,
     isSyncConfigured: isConfigValid(syncConfig),
     addPack,
-    updatePack,
     deletePack,
     toggleLessonComplete,
     rateFlashcard,
     recordQuizAttempt,
+    submitCheckIn,
+    logStudyMinutes,
+    addWaterCup,
+    setWaterGoal,
+    setTodayMood,
+    updateCoupleMeta,
+    addScheduleItem,
+    toggleScheduleDone,
+    deleteScheduleItem,
+    sendChatMessage,
+    toggleLikeMessage,
     pullNow,
     pushNow,
     updateSyncConfig,

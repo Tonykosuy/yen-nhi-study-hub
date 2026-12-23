@@ -1,4 +1,14 @@
-import type { AppData, GitHubSyncConfig, PackProgress, StudyPack } from '../types/study';
+import type {
+  AppData,
+  ChatMessage,
+  CheckInRecord,
+  DailyStudyLog,
+  DailyWellness,
+  GitHubSyncConfig,
+  PackProgress,
+  ScheduleItem,
+  StudyPack,
+} from '../types/study';
 
 function utf8ToBase64(str: string): string {
   const bytes = new TextEncoder().encode(str);
@@ -142,7 +152,7 @@ export async function pullFromGitHub(
     throw new Error(friendlyErrorMessage(res.status, txt));
   }
 
-  const json = (await res.json()) as { content?: string; sha?: string; encoding?: string };
+  const json = (await res.json()) as { content?: string; sha?: string };
   if (!json.content) {
     return { data: null, sha: json.sha ?? null };
   }
@@ -183,10 +193,8 @@ function mergeProgress(remote: PackProgress | undefined, local: PackProgress | u
     (b.date || '').localeCompare(a.date || '')
   );
 
-  // Use newer wrongQuestionIds if lastStudiedAt is clear
   const useLocalWrong = (l.lastStudiedAt || '') >= (r.lastStudiedAt || '');
   const wrongQuestionIds = useLocalWrong ? l.wrongQuestionIds || [] : r.wrongQuestionIds || [];
-
   const lastStudiedAt =
     (l.lastStudiedAt || '') >= (r.lastStudiedAt || '') ? l.lastStudiedAt : r.lastStudiedAt;
 
@@ -204,6 +212,7 @@ function mergeProgress(remote: PackProgress | undefined, local: PackProgress | u
 export function mergeAppData(remote: AppData | null, local: AppData): AppData {
   if (!remote || typeof remote !== 'object') return local;
 
+  // Packs
   const packMap = new Map<string, StudyPack>();
   for (const p of remote.packs || []) {
     if (p && p.id) packMap.set(p.id, p);
@@ -219,6 +228,7 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
   );
 
+  // Progress
   const allProgressKeys = uniqueStrings(
     Object.keys(remote.progress || {}),
     Object.keys(local.progress || {})
@@ -228,6 +238,82 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     progress[key] = mergeProgress(remote.progress?.[key], local.progress?.[key]);
   }
 
+  // Study logs
+  const studyLogs: Record<string, DailyStudyLog> = {};
+  const allLogDates = uniqueStrings(
+    Object.keys(remote.studyLogs || {}),
+    Object.keys(local.studyLogs || {})
+  );
+  for (const d of allLogDates) {
+    const r = remote.studyLogs?.[d];
+    const l = local.studyLogs?.[d];
+    studyLogs[d] = {
+      minutes: Math.max(r?.minutes || 0, l?.minutes || 0),
+      pomodoroCount: Math.max(r?.pomodoroCount || 0, l?.pomodoroCount || 0),
+    };
+  }
+
+  // Wellness
+  const wellness: Record<string, DailyWellness> = {};
+  const allWellnessDates = uniqueStrings(
+    Object.keys(remote.wellness || {}),
+    Object.keys(local.wellness || {})
+  );
+  for (const d of allWellnessDates) {
+    const r = remote.wellness?.[d];
+    const l = local.wellness?.[d];
+    const useLocalMood = (l?.updatedAt || '') >= (r?.updatedAt || '');
+    wellness[d] = {
+      waterCups: Math.max(r?.waterCups || 0, l?.waterCups || 0),
+      waterGoal: Math.max(r?.waterGoal || 0, l?.waterGoal || 0, 8),
+      mood: useLocalMood ? l?.mood ?? r?.mood : r?.mood ?? l?.mood,
+      updatedAt: useLocalMood ? l?.updatedAt : r?.updatedAt,
+    };
+  }
+
+  // Check-ins (dedup by id, newest first, cap 18)
+  const checkInMap = new Map<string, CheckInRecord>();
+  for (const c of [...(remote.checkIns || []), ...(local.checkIns || [])]) {
+    if (c && c.id) checkInMap.set(c.id, c);
+  }
+  const checkIns = Array.from(checkInMap.values())
+    .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+    .slice(0, 18);
+
+  // Chat messages (dedup by id, OR liked, oldest -> newest, cap 80)
+  const chatMap = new Map<string, ChatMessage>();
+  for (const m of [...(remote.chatMessages || []), ...(local.chatMessages || [])]) {
+    if (!m || !m.id) continue;
+    const prev = chatMap.get(m.id);
+    if (!prev) chatMap.set(m.id, m);
+    else chatMap.set(m.id, { ...prev, ...m, liked: Boolean(prev.liked || m.liked) });
+  }
+  const chatMessages = Array.from(chatMap.values())
+    .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+    .slice(-80);
+
+  // Schedule (merge by id, union doneDates)
+  const schedMap = new Map<string, ScheduleItem>();
+  for (const s of [...(remote.schedule || []), ...(local.schedule || [])]) {
+    if (!s || !s.id) continue;
+    const prev = schedMap.get(s.id);
+    if (!prev) schedMap.set(s.id, s);
+    else {
+      schedMap.set(s.id, {
+        ...s,
+        doneDates: uniqueStrings(prev.doneDates || [], s.doneDates || []),
+      });
+    }
+  }
+  const schedule = Array.from(schedMap.values());
+
+  // CoupleMeta
+  const rMeta = remote.coupleMeta;
+  const lMeta = local.coupleMeta;
+  const coupleMeta =
+    rMeta && (rMeta.updatedAt || '') > (lMeta?.updatedAt || '') ? rMeta : lMeta;
+
+  // Streak
   const rStreak = remote.streak || { current: 0, best: 0, lastStudyDate: null };
   const lStreak = local.streak || { current: 0, best: 0, lastStudyDate: null };
   const useLocalStreak = (lStreak.lastStudyDate || '') >= (rStreak.lastStudyDate || '');
@@ -236,14 +322,18 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     version: 1,
     updatedAt: new Date().toISOString(),
     streak: {
-      current: useLocalStreak
-        ? lStreak.current
-        : Math.max(rStreak.current, lStreak.current),
+      current: useLocalStreak ? lStreak.current : Math.max(rStreak.current, lStreak.current),
       best: Math.max(rStreak.best || 0, lStreak.best || 0),
       lastStudyDate: useLocalStreak ? lStreak.lastStudyDate : rStreak.lastStudyDate,
     },
     packs,
     progress,
+    studyLogs,
+    wellness,
+    checkIns,
+    chatMessages,
+    schedule,
+    coupleMeta,
   };
 }
 
@@ -254,7 +344,7 @@ export async function pushToGitHub(
 ): Promise<{ sha: string; mergedData: AppData }> {
   const attemptPut = async (payload: AppData, sha?: string | null) => {
     const body: Record<string, unknown> = {
-      message: `💖 Cập nhật tiến trình học tập của Yến Nhi (${new Date().toLocaleDateString('vi-VN')})`,
+      message: `💖 Cập nhật tiến trình & tin nhắn của A.Phúc & B.Nhi (${new Date().toLocaleDateString('vi-VN')})`,
       content: utf8ToBase64(JSON.stringify(payload, null, 2)),
       branch: config.branch.trim() || 'main',
     };
@@ -269,7 +359,6 @@ export async function pushToGitHub(
 
   let res = await attemptPut(data, knownSha);
 
-  // On conflict (409) or missing/stale sha (422), pull latest, merge & retry once
   if (res.status === 409 || res.status === 422) {
     const remote = await pullFromGitHub(config);
     const merged = mergeAppData(remote.data, data);

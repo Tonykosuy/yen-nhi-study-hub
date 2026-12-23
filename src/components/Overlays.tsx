@@ -1,0 +1,491 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  Check,
+  Clock,
+  Droplets,
+  Heart,
+  ImagePlus,
+  Pause,
+  Play,
+  Send,
+  Sparkles,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import { assetUrl, LOVE_NOTES, pickRandom, STICKERS } from '../data/memories';
+import { compressImageFile, compressVideoFrame } from '../utils/imageCompress';
+import { BREAK_DURATION_SEC } from '../hooks/useWellnessTimers';
+
+export function formatMMSS(totalSec: number): string {
+  const m = Math.floor(Math.max(0, totalSec) / 60);
+  const s = Math.max(0, totalSec) % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/* ==================== 1. MANDATORY PHOTO CHECK-IN GATE ==================== */
+interface StudyCheckInGateProps {
+  onSubmit: (photoDataUrl: string, caption: string, subject?: string) => void;
+  onSwitchToPhuc: () => void;
+  onCloseOptional?: () => void;
+  isModal?: boolean;
+}
+
+export function StudyCheckInGate({
+  onSubmit,
+  onSwitchToPhuc,
+  onCloseOptional,
+  isModal = false,
+}: StudyCheckInGateProps) {
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [caption, setCaption] = useState('Em chuẩn bị vào bàn học rồi nè A.Phúc ơi 💖');
+  const [subject, setSubject] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [loadingPhoto, setLoadingPhoto] = useState(false);
+
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraOpen(false);
+  };
+
+  useEffect(() => {
+    return () => stopCamera();
+  }, []);
+
+  const openLiveCamera = async () => {
+    setError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play();
+        }
+      }, 60);
+    } catch {
+      setError('Không mở được camera trực tiếp (em bé bấm "Chọn / Chụp ảnh từ máy" nha 💕).');
+    }
+  };
+
+  const captureFromVideo = () => {
+    if (!videoRef.current) return;
+    try {
+      const url = compressVideoFrame(videoRef.current, 640, 0.76);
+      setPhotoUrl(url);
+      stopCamera();
+    } catch {
+      setError('Chưa chụp được ảnh, em bé thử lại nhé!');
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setLoadingPhoto(true);
+    try {
+      const compressed = await compressImageFile(file, 640, 0.72);
+      setPhotoUrl(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không xử lý được ảnh.');
+    } finally {
+      setLoadingPhoto(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirm = () => {
+    if (!photoUrl) {
+      setError('Em bé phải gửi 1 tấm ảnh cho A.Phúc thì mới mở khóa vào học được nha 😘');
+      return;
+    }
+    onSubmit(photoUrl, caption, subject.trim() || undefined);
+    if (onCloseOptional) onCloseOptional();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto"
+      style={{
+        background:
+          'linear-gradient(145deg, rgba(255,232,240,0.97) 0%, rgba(244,234,255,0.97) 50%, rgba(255,244,230,0.97) 100%)',
+        backdropFilter: 'blur(10px)',
+      }}
+    >
+      <div className="bg-white/95 border-2 border-pink-200 rounded-[2rem] shadow-2xl shadow-pink-300/40 max-w-lg w-full p-6 sm:p-7 space-y-5 relative animate-pop-in my-auto">
+        {isModal && onCloseOptional && (
+          <button
+            onClick={() => {
+              stopCamera();
+              onCloseOptional();
+            }}
+            className="absolute top-4 right-4 w-9 h-9 rounded-full hover:bg-pink-100 text-rose-500 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+
+        {/* Header */}
+        <div className="text-center space-y-2">
+          <img
+            src={assetUrl(STICKERS.cheer)}
+            alt="Gửi ảnh điểm danh"
+            className="w-24 h-24 mx-auto object-contain sticker-img animate-float"
+          />
+          <div className="inline-flex items-center gap-1.5 bg-pink-100 text-pink-700 text-xs font-bold px-3 py-1 rounded-full">
+            <Camera className="w-3.5 h-3.5" />
+            {isModal ? 'Gửi thêm ảnh check-in cho A.Phúc' : 'Điểm danh bắt buộc mỗi ngày'}
+          </div>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-rose-900 leading-tight">
+            {isModal
+              ? 'Gửi thêm 1 tấm ảnh dễ thương nào!'
+              : 'Gửi ảnh cho A.Phúc rồi mới vào học nha!'}
+          </h2>
+          <p className="text-xs sm:text-sm text-rose-700/85 leading-relaxed">
+            Chụp góc bàn học, ly nước hay một tấm selfie xinh xinh để anh biết em bé Vũ Hà Yến Nhi đã sẵn sàng ôn bài nhé 📸💖
+          </p>
+        </div>
+
+        {/* Camera or Polaroid Preview */}
+        {cameraOpen ? (
+          <div className="space-y-3">
+            <div className="rounded-2xl overflow-hidden bg-black aspect-[4/3] relative border-2 border-pink-300">
+              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+            </div>
+            <div className="flex gap-2 justify-center">
+              <button
+                type="button"
+                onClick={captureFromVideo}
+                className="cute-btn inline-flex items-center gap-2 bg-gradient-to-r from-pink-400 to-rose-400 text-white font-display font-bold px-5 py-2.5 rounded-full cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+                Chụp tấm này!
+              </button>
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="cute-btn bg-white border border-pink-200 text-rose-700 font-bold text-xs px-4 py-2.5 rounded-full cursor-pointer"
+              >
+                Hủy camera
+              </button>
+            </div>
+          </div>
+        ) : photoUrl ? (
+          <div className="polaroid max-w-[260px] mx-auto -rotate-1">
+            <div className="washi-tape" />
+            <div className="aspect-[4/3] rounded-lg overflow-hidden bg-pink-50">
+              <img src={photoUrl} alt="Ảnh check-in" className="w-full h-full object-cover" />
+            </div>
+            <div className="flex items-center justify-between mt-2 px-1">
+              <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
+                <Check className="w-3.5 h-3.5" /> Đã sẵn sàng gửi anh!
+              </span>
+              <button
+                type="button"
+                onClick={() => setPhotoUrl(null)}
+                className="text-[11px] font-bold text-rose-400 hover:text-rose-600 cursor-pointer"
+              >
+                Đổi ảnh khác
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-3xl border-2 border-dashed border-pink-300 bg-pink-50/50 p-6 text-center space-y-3">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-pink-200 text-pink-500 flex items-center justify-center shadow-sm">
+              <ImagePlus className="w-7 h-7" />
+            </div>
+            <p className="text-xs font-semibold text-rose-700/80">
+              {loadingPhoto ? 'Đang xử lý ảnh xinh...' : 'Chưa có ảnh check-in hôm nay 🥺'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-pink-400 to-rose-400 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-sm cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4" />
+                Chọn / Chụp ảnh từ máy
+              </button>
+              <button
+                type="button"
+                onClick={openLiveCamera}
+                className="cute-btn inline-flex items-center gap-1.5 bg-white hover:bg-pink-50 text-rose-700 border border-pink-200 text-xs font-bold px-4 py-2.5 rounded-full cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+                Mở Camera trực tiếp
+              </button>
+            </div>
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          capture="user"
+          className="hidden"
+          onChange={handleFileChange}
+        />
+
+        {/* Caption & Subject */}
+        <div className="grid sm:grid-cols-[1.4fr_0.9fr] gap-2.5">
+          <input
+            type="text"
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            placeholder="Lời nhắn gửi A.Phúc..."
+            className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+          />
+          <input
+            type="text"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder="Môn sắp ôn..."
+            className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+          />
+        </div>
+
+        {error && (
+          <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 text-center">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={handleConfirm}
+          disabled={!photoUrl || loadingPhoto}
+          className={`cute-btn w-full inline-flex items-center justify-center gap-2 font-display font-bold text-base py-3.5 rounded-2xl shadow-lg transition-all ${
+            photoUrl
+              ? 'bg-gradient-to-r from-pink-400 via-rose-400 to-purple-400 text-white shadow-pink-200 cursor-pointer'
+              : 'bg-pink-100 text-pink-300 cursor-not-allowed shadow-none'
+          }`}
+        >
+          <Send className="w-5 h-5" />
+          {isModal ? 'Gửi ảnh cho A.Phúc 💖' : 'Gửi ảnh cho A.Phúc & Mở khóa vào học!'}
+        </button>
+
+        {!isModal && (
+          <div className="text-center pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                stopCamera();
+                onSwitchToPhuc();
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 hover:text-sky-800 hover:underline cursor-pointer"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              Mình là A.Phúc — Vào xem ảnh & nhắn tin cho em bé
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 2. MANDATORY 5-MIN BREAK OVERLAY ==================== */
+interface MandatoryBreakModalProps {
+  open: boolean;
+  secondsLeft: number;
+  onUnlockEarly: () => void;
+  onDrinkWater: () => void;
+}
+
+const BREAK_TASKS = [
+  '💧 Uống 1 ngụm nước mát lành',
+  '👀 Nhìn xa 20 giây cho mắt nghỉ ngơi',
+  '🙆‍♀️ Vươn vai, xoay nhẹ cổ vai gáy',
+];
+
+export function MandatoryBreakModal({
+  open,
+  secondsLeft,
+  onUnlockEarly,
+  onDrinkWater,
+}: MandatoryBreakModalProps) {
+  const [checked, setChecked] = useState<boolean[]>([false, false, false]);
+  const [note] = useState(() => pickRandom(LOVE_NOTES));
+
+  if (!open) return null;
+
+  const pct = Math.min(100, Math.round(((BREAK_DURATION_SEC - secondsLeft) / BREAK_DURATION_SEC) * 100));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{
+        background: 'linear-gradient(155deg, rgba(224,242,254,0.96), rgba(252,231,243,0.96), rgba(237,233,254,0.96))',
+        backdropFilter: 'blur(12px)',
+      }}
+    >
+      <div className="bg-white/95 border-2 border-sky-200 rounded-[2rem] shadow-2xl max-w-md w-full p-7 text-center space-y-5 animate-pop-in">
+        <img
+          src={assetUrl(STICKERS.hug)}
+          alt="Nghỉ giải lao nào"
+          className="w-28 h-28 mx-auto object-contain sticker-img animate-float"
+        />
+        <div className="space-y-1">
+          <span className="inline-flex items-center gap-1 bg-sky-100 text-sky-700 text-xs font-bold px-3 py-1 rounded-full">
+            <Clock className="w-3.5 h-3.5" />
+            Đã học đủ 25 phút Pomodoro!
+          </span>
+          <h2 className="font-display text-2xl font-bold text-rose-900 pt-1">
+            Em bé PHẢI nghỉ 5 phút nha 🧋💖
+          </h2>
+        </div>
+
+        <div className="font-display text-5xl font-bold tracking-wider text-sky-600">
+          {formatMMSS(secondsLeft)}
+        </div>
+
+        <div className="h-3 bg-sky-100 rounded-full overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-sky-400 via-violet-400 to-pink-400 transition-all duration-1000"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+
+        <div className="space-y-2 text-left">
+          {BREAK_TASKS.map((task, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                setChecked((prev) => prev.map((v, i) => (i === idx ? !v : v)));
+                if (idx === 0 && !checked[0]) onDrinkWater();
+              }}
+              className={`w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
+                checked[idx]
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 line-through'
+                  : 'bg-white border-pink-100 text-rose-800 hover:bg-pink-50'
+              }`}
+            >
+              <span
+                className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                  checked[idx] ? 'bg-emerald-500 text-white' : 'bg-pink-100 text-transparent'
+                }`}
+              >
+                <Check className="w-3 h-3" />
+              </span>
+              {task}
+            </button>
+          ))}
+        </div>
+
+        <p className="text-xs italic text-rose-600/90 leading-relaxed bg-pink-50/70 rounded-2xl px-4 py-3">
+          "{note}"
+        </p>
+
+        <button
+          type="button"
+          onClick={onUnlockEarly}
+          className="text-[11px] font-semibold text-rose-400 hover:text-rose-600 underline cursor-pointer"
+        >
+          Mở khóa sớm (chỉ khi có việc gấp thôi nha)
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 3. WATER REMINDER POPUP ==================== */
+interface WaterReminderToastProps {
+  open: boolean;
+  onDrink: () => void;
+  onSnooze: () => void;
+}
+
+export function WaterReminderToast({ open, onDrink, onSnooze }: WaterReminderToastProps) {
+  if (!open) return null;
+
+  return (
+    <div className="fixed top-20 right-4 z-50 max-w-xs w-[calc(100vw-2rem)] bg-white/95 border-2 border-sky-200 rounded-3xl p-4 shadow-2xl shadow-sky-200/60 animate-pop-in">
+      <div className="flex items-start gap-3">
+        <img
+          src={assetUrl(STICKERS.bunny)}
+          alt="Nhắc uống nước"
+          className="w-16 h-16 object-contain sticker-img shrink-0"
+        />
+        <div className="flex-1 space-y-1">
+          <div className="text-xs font-bold text-sky-600 flex items-center gap-1">
+            <Droplets className="w-3.5 h-3.5 fill-sky-400" />
+            Tới giờ uống nước rồi!
+          </div>
+          <p className="text-xs text-rose-800/90 leading-snug">
+            Em bé Yến Nhi uống 1 ly nước đi nào, để da xinh & não tỉnh táo học bài nhé 💖
+          </p>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 mt-3">
+        <button
+          onClick={onDrink}
+          className="cute-btn inline-flex items-center justify-center gap-1 bg-gradient-to-r from-sky-400 to-cyan-400 text-white text-xs font-bold py-2 rounded-xl cursor-pointer shadow-sm"
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          Đã uống +1 ly!
+        </button>
+        <button
+          onClick={onSnooze}
+          className="cute-btn bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold py-2 rounded-xl cursor-pointer"
+        >
+          Nhắc sau 10p
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 4. FLOATING POMODORO BAR ==================== */
+interface FloatingPomodoroBarProps {
+  visible: boolean;
+  mode: 'focus' | 'break';
+  secondsLeft: number;
+  isRunning: boolean;
+  onToggle: () => void;
+}
+
+export function FloatingPomodoroBar({
+  visible,
+  mode,
+  secondsLeft,
+  isRunning,
+  onToggle,
+}: FloatingPomodoroBarProps) {
+  if (!visible) return null;
+
+  return (
+    <div className="fixed bottom-20 md:bottom-5 right-4 z-30 bg-white/95 backdrop-blur-md border-2 border-pink-200 rounded-full px-4 py-2 shadow-xl shadow-pink-200/50 flex items-center gap-3 animate-pop-in">
+      <Heart className="w-4 h-4 fill-rose-400 text-rose-400 animate-heartbeat" />
+      <div className="leading-none">
+        <div className="text-[10px] font-bold text-rose-500 uppercase">
+          {mode === 'focus' ? 'Đang tập trung' : 'Nghỉ ngơi'}
+        </div>
+        <div className="font-display font-bold text-base text-rose-900">
+          {formatMMSS(secondsLeft)}
+        </div>
+      </div>
+      <button
+        onClick={onToggle}
+        className="w-8 h-8 rounded-full bg-gradient-to-r from-pink-400 to-rose-400 text-white flex items-center justify-center cursor-pointer shadow-sm"
+        title={isRunning ? 'Tạm dừng' : 'Tiếp tục'}
+      >
+        {isRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+      </button>
+    </div>
+  );
+}

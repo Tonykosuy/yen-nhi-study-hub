@@ -1,4 +1,6 @@
 export type ThemeColor = 'pink' | 'lavender' | 'peach' | 'mint' | 'sky';
+export type UserRole = 'nhi' | 'phuc';
+export type StickerKey = 'study' | 'cheer' | 'trophy' | 'hug' | 'bunny';
 
 export interface LessonSection {
   id: string;
@@ -79,12 +81,75 @@ export interface StreakInfo {
   lastStudyDate: string | null;
 }
 
+export interface DailyStudyLog {
+  minutes: number;
+  pomodoroCount: number;
+}
+
+export interface DailyWellness {
+  waterCups: number;
+  waterGoal: number;
+  mood?: string;
+  updatedAt?: string;
+}
+
+export interface CheckInRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  timestamp: string;
+  photoDataUrl: string;
+  caption: string;
+  subject?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: UserRole;
+  text?: string;
+  photoDataUrl?: string;
+  stickerKey?: StickerKey;
+  isCheckIn?: boolean;
+  liked?: boolean;
+  timestamp: string;
+}
+
+export interface ScheduleItem {
+  id: string;
+  dayOfWeek: number; // 0 = Hằng ngày, 1 = T2 ... 7 = CN
+  time: string;
+  title: string;
+  subject: string;
+  doneDates: string[];
+  color: ThemeColor;
+}
+
+export interface CountdownItem {
+  id: string;
+  title: string;
+  targetDate: string; // YYYY-MM-DD
+  emoji: string;
+}
+
+export interface CoupleMeta {
+  anniversaryDate: string; // YYYY-MM-DD
+  dailyGoalMinutes: number;
+  waterReminderMinutes: number;
+  countdowns: CountdownItem[];
+  updatedAt?: string;
+}
+
 export interface AppData {
   version: 1;
   updatedAt: string;
   streak: StreakInfo;
   packs: StudyPack[];
   progress: Record<string, PackProgress>;
+  studyLogs: Record<string, DailyStudyLog>;
+  wellness: Record<string, DailyWellness>;
+  checkIns: CheckInRecord[];
+  chatMessages: ChatMessage[];
+  schedule: ScheduleItem[];
+  coupleMeta: CoupleMeta;
 }
 
 export interface GitHubSyncConfig {
@@ -97,5 +162,5 @@ export interface GitHubSyncConfig {
 }
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
-export type AppView = 'dashboard' | 'importer' | 'workspace' | 'memories';
+export type AppView = 'dashboard' | 'importer' | 'workspace' | 'memories' | 'stats' | 'chat';
 export type WorkspaceTab = 'lessons' | 'mindmap' | 'flashcards' | 'quiz';

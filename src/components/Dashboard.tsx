@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
   BookOpen,
+  Camera,
+  ChevronRight,
+  Clock,
   Flame,
   Heart,
   Layers,
@@ -10,19 +13,44 @@ import {
   Target,
   Trash2,
   Trophy,
-  Clock,
-  ChevronRight,
 } from 'lucide-react';
 import { assetUrl, GREETING_NOTES, MEMORY_PHOTOS, pickRandom, STICKERS } from '../data/memories';
 import { THEME_STYLES } from '../data/themes';
-import type { AppData, StudyPack, WorkspaceTab } from '../types/study';
+import { todayKey } from '../hooks/useStudyStore';
+import { CuteWidgetsGrid } from './CuteWidgetsGrid';
+import type {
+  AppData,
+  CheckInRecord,
+  CoupleMeta,
+  StudyPack,
+  UserRole,
+  WorkspaceTab,
+} from '../types/study';
 
 interface DashboardProps {
   data: AppData;
+  role: UserRole;
+  todayCheckIn: CheckInRecord | null;
   onOpenPack: (packId: string, tab?: WorkspaceTab) => void;
   onDeletePack: (packId: string) => void;
   onOpenImporter: () => void;
   onOpenMemories: () => void;
+  onOpenStats: () => void;
+  onOpenCheckInModal: () => void;
+  // Wellness timer props
+  pomoMode: 'focus' | 'break';
+  secondsLeft: number;
+  isRunning: boolean;
+  onTogglePomo: () => void;
+  onResetPomo: () => void;
+  secondsUntilWater: number;
+  onAddWater: () => void;
+  onTestWaterReminder: () => void;
+  onRequestNotifPerm: () => void;
+  onSetMood: (mood: string) => void;
+  onUpdateCoupleMeta: (partial: Partial<CoupleMeta>) => void;
+  onToggleSchedule: (id: string) => void;
+  onQuickAddSchedule: (title: string) => void;
 }
 
 function getTimeGreeting(): string {
@@ -50,16 +78,37 @@ function calcPackPercent(pack: StudyPack, progress?: AppData['progress'][string]
 
 export function Dashboard({
   data,
+  role,
+  todayCheckIn,
   onOpenPack,
   onDeletePack,
   onOpenImporter,
   onOpenMemories,
+  onOpenStats,
+  onOpenCheckInModal,
+  pomoMode,
+  secondsLeft,
+  isRunning,
+  onTogglePomo,
+  onResetPomo,
+  secondsUntilWater,
+  onAddWater,
+  onTestWaterReminder,
+  onRequestNotifPerm,
+  onSetMood,
+  onUpdateCoupleMeta,
+  onToggleSchedule,
+  onQuickAddSchedule,
 }: DashboardProps) {
   const [photoIdx, setPhotoIdx] = useState(0);
   const [note, setNote] = useState(() => pickRandom(GREETING_NOTES));
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubject, setSelectedSubject] = useState<string>('Tất cả');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const today = todayKey();
+  const todayLog = data.studyLogs[today] || { minutes: 0, pomodoroCount: 0 };
+  const wellnessToday = data.wellness[today] || { waterCups: 0, waterGoal: 8 };
 
   const subjects = useMemo(() => {
     const set = new Set<string>();
@@ -109,18 +158,40 @@ export function Dashboard({
     <div className="space-y-8 pb-24 md:pb-12">
       {/* Hero Section */}
       <section className="relative overflow-hidden rounded-[2rem] border-2 border-pink-200/80 bg-gradient-to-br from-white via-rose-50/80 to-purple-50/70 p-6 sm:p-8 shadow-xl shadow-pink-200/35">
-        {/* Decorative floating blobs */}
         <div className="absolute -top-12 -left-12 w-40 h-40 rounded-full bg-pink-200/40 blur-2xl pointer-events-none" />
         <div className="absolute -bottom-16 right-1/3 w-48 h-48 rounded-full bg-violet-200/35 blur-2xl pointer-events-none" />
 
         <div className="relative grid lg:grid-cols-[1.35fr_0.9fr] gap-8 items-center">
-          {/* Left copy */}
-          <div className="space-y-5">
-            <div className="inline-flex items-center gap-2 bg-white/90 border border-pink-200 px-3.5 py-1.5 rounded-full shadow-sm">
-              <span className="text-sm">🌸</span>
-              <span className="text-xs font-semibold text-rose-600">
-                {getTimeGreeting()}, Vũ Hà Yến Nhi!
-              </span>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 bg-white/90 border border-pink-200 px-3.5 py-1.5 rounded-full shadow-sm">
+                <span className="text-sm">{role === 'phuc' ? '💙' : '🌸'}</span>
+                <span className="text-xs font-semibold text-rose-600">
+                  {role === 'phuc'
+                    ? 'Chế độ A.Phúc — Theo dõi & cổ vũ em bé!'
+                    : `${getTimeGreeting()}, Vũ Hà Yến Nhi!`}
+                </span>
+              </div>
+
+              {todayCheckIn && (
+                <button
+                  onClick={onOpenCheckInModal}
+                  className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold px-3 py-1.5 rounded-full cursor-pointer hover:bg-emerald-100"
+                >
+                  <img
+                    src={todayCheckIn.photoDataUrl}
+                    alt="Check-in hôm nay"
+                    className="w-5 h-5 rounded-full object-cover border border-emerald-300"
+                  />
+                  Đã check-in hôm nay!
+                </button>
+              )}
+              {!todayCheckIn && role === 'phuc' && (
+                <span className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-bold px-3 py-1.5 rounded-full">
+                  <Camera className="w-3.5 h-3.5" />
+                  Em bé chưa check-in hôm nay
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-4">
@@ -137,7 +208,6 @@ export function Dashboard({
               />
             </div>
 
-            {/* Sweet rotating message */}
             <button
               onClick={() => setNote((prev) => pickRandom(GREETING_NOTES, prev))}
               className="group w-full sm:w-auto flex items-center gap-3 text-left bg-white/85 hover:bg-white border border-pink-200/80 rounded-2xl px-4 py-3 shadow-sm cursor-pointer transition-all"
@@ -150,7 +220,6 @@ export function Dashboard({
               <RefreshCw className="w-3.5 h-3.5 text-rose-400 shrink-0 group-hover:rotate-180 transition-transform duration-500" />
             </button>
 
-            {/* Primary CTAs */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 onClick={onOpenImporter}
@@ -164,12 +233,11 @@ export function Dashboard({
                 className="cute-btn inline-flex items-center gap-2 bg-white hover:bg-pink-50 text-rose-700 border-2 border-pink-200 font-display font-bold px-5 py-3 rounded-2xl cursor-pointer"
               >
                 <Heart className="w-4 h-4 text-rose-400" />
-                Xem Góc Kỷ Niệm
+                Góc Kỷ Niệm
               </button>
             </div>
 
-            {/* Mini Stat Pills */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
               <div className="bg-white/90 border border-orange-100 rounded-2xl px-3 py-2.5 flex items-center gap-2.5 shadow-sm">
                 <div className="w-9 h-9 rounded-xl bg-orange-100 text-orange-500 flex items-center justify-center shrink-0">
                   <Flame className="w-5 h-5" />
@@ -183,13 +251,13 @@ export function Dashboard({
               </div>
               <div className="bg-white/90 border border-pink-100 rounded-2xl px-3 py-2.5 flex items-center gap-2.5 shadow-sm">
                 <div className="w-9 h-9 rounded-xl bg-pink-100 text-pink-500 flex items-center justify-center shrink-0">
-                  <BookOpen className="w-5 h-5" />
+                  <Clock className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="font-display font-bold text-lg leading-none text-rose-900">
-                    {stats.packCount} bộ
+                    {todayLog.minutes}p
                   </div>
-                  <div className="text-[11px] text-rose-600/75 mt-0.5">Bài ôn tập</div>
+                  <div className="text-[11px] text-rose-600/75 mt-0.5">Học hôm nay</div>
                 </div>
               </div>
               <div className="bg-white/90 border border-violet-100 rounded-2xl px-3 py-2.5 flex items-center gap-2.5 shadow-sm">
@@ -211,20 +279,18 @@ export function Dashboard({
                   <div className="font-display font-bold text-lg leading-none text-rose-900">
                     {stats.avgPct}%
                   </div>
-                  <div className="text-[11px] text-rose-600/75 mt-0.5">Độ chính xác</div>
+                  <div className="text-[11px] text-rose-600/75 mt-0.5">Chính xác</div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right Interactive Polaroid Memory Stack */}
+          {/* Right Polaroid Stack */}
           <div className="flex flex-col items-center justify-center">
             <div className="relative w-full max-w-[290px] mx-auto">
-              {/* Back decorative card */}
               <div className="absolute inset-0 bg-white rounded-2xl border border-pink-100 shadow-md rotate-6 translate-x-2 translate-y-1 opacity-75 pointer-events-none" />
               <div className="absolute inset-0 bg-rose-50 rounded-2xl border border-pink-100 shadow-md -rotate-3 -translate-x-1.5 translate-y-2 opacity-80 pointer-events-none" />
 
-              {/* Main clickable polaroid */}
               <button
                 type="button"
                 onClick={nextPhoto}
@@ -257,7 +323,31 @@ export function Dashboard({
         </div>
       </section>
 
-      {/* Library Controls */}
+      {/* 6 Cute Utility Widgets */}
+      <CuteWidgetsGrid
+        pomoMode={pomoMode}
+        secondsLeft={secondsLeft}
+        isRunning={isRunning}
+        todayPomodoros={todayLog.pomodoroCount}
+        onTogglePomo={onTogglePomo}
+        onResetPomo={onResetPomo}
+        wellnessToday={wellnessToday}
+        secondsUntilWater={secondsUntilWater}
+        waterReminderMinutes={data.coupleMeta.waterReminderMinutes}
+        onAddWater={onAddWater}
+        onChangeWaterInterval={(mins) => onUpdateCoupleMeta({ waterReminderMinutes: mins })}
+        onTestWaterReminder={onTestWaterReminder}
+        onRequestNotifPerm={onRequestNotifPerm}
+        coupleMeta={data.coupleMeta}
+        onSetMood={onSetMood}
+        onUpdateCoupleMeta={onUpdateCoupleMeta}
+        schedule={data.schedule}
+        onToggleSchedule={onToggleSchedule}
+        onQuickAddSchedule={onQuickAddSchedule}
+        onOpenStats={onOpenStats}
+      />
+
+      {/* Library Section */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -284,7 +374,6 @@ export function Dashboard({
           </div>
         </div>
 
-        {/* Subject filter chips */}
         {subjects.length > 1 && (
           <div className="flex flex-wrap gap-2">
             {subjects.map((subj) => {
@@ -306,7 +395,6 @@ export function Dashboard({
           </div>
         )}
 
-        {/* Study Packs Grid */}
         {filteredPacks.length === 0 ? (
           <div className="cute-card p-10 text-center space-y-4">
             <img
@@ -317,9 +405,6 @@ export function Dashboard({
             <h3 className="font-display text-xl font-bold text-rose-800">
               Chưa tìm thấy bài học nào phù hợp
             </h3>
-            <p className="text-sm text-rose-600/80 max-w-md mx-auto">
-              Em bé thử đổi từ khóa tìm kiếm hoặc bấm tạo một bộ bài mới siêu nhanh từ Google Gemini nhé!
-            </p>
             <button
               onClick={onOpenImporter}
               className="cute-btn inline-flex items-center gap-2 bg-gradient-to-r from-pink-400 to-rose-400 text-white font-display font-bold px-5 py-2.5 rounded-2xl shadow-md cursor-pointer"
@@ -341,7 +426,6 @@ export function Dashboard({
                   key={pack.id}
                   className="cute-card cute-card-hover overflow-hidden flex flex-col"
                 >
-                  {/* Pastel Card Header */}
                   <div className={`${style.headerBg} p-5 border-b border-pink-100/70 relative`}>
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-4xl drop-shadow-sm select-none">{pack.emoji}</span>
@@ -382,18 +466,16 @@ export function Dashboard({
                     </h3>
                     {isConfirming && (
                       <p className="text-[11px] font-semibold text-rose-600 mt-1">
-                        ⚠️ Bấm biểu tượng thùng rác thêm 1 lần nữa để xóa bộ này.
+                        ⚠️ Bấm thùng rác lần nữa để xóa bộ này.
                       </p>
                     )}
                   </div>
 
-                  {/* Body */}
                   <div className="p-5 flex-1 flex flex-col gap-4">
                     <p className="text-sm text-rose-800/80 line-clamp-2 leading-relaxed">
                       {pack.summary}
                     </p>
 
-                    {/* Badges */}
                     <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-rose-700/85">
                       <span className="inline-flex items-center gap-1 bg-rose-50 border border-pink-100 px-2.5 py-1 rounded-full">
                         <BookOpen className="w-3 h-3 text-pink-500" />
@@ -413,7 +495,6 @@ export function Dashboard({
                       </span>
                     </div>
 
-                    {/* Progress Bar */}
                     <div className="space-y-1.5 mt-auto">
                       <div className="flex items-center justify-between text-xs font-bold">
                         <span className="text-rose-700/75">Tiến độ hoàn thành</span>
@@ -433,7 +514,6 @@ export function Dashboard({
                       )}
                     </div>
 
-                    {/* Quick Actions */}
                     <div className="grid grid-cols-2 gap-2 pt-1">
                       <button
                         onClick={() => onOpenPack(pack.id, 'lessons')}
@@ -455,7 +535,6 @@ export function Dashboard({
               );
             })}
 
-            {/* Add New Card */}
             <button
               onClick={onOpenImporter}
               className="cute-card-hover min-h-[280px] rounded-[1.5rem] border-2 border-dashed border-pink-300 bg-white/60 hover:bg-white p-6 flex flex-col items-center justify-center gap-3 text-center cursor-pointer group"
