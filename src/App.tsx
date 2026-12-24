@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Heart, Loader2, X } from 'lucide-react';
 import { AppBackdrop } from './components/AppBackdrop';
 import { Dashboard } from './components/Dashboard';
@@ -7,6 +7,7 @@ import {
   FloatingPomodoroBar,
   HealthReminderToast,
   MandatoryBreakModal,
+  MoodEntryModal,
   PhotoReminderModal,
   StudyCheckInGate,
   WaterReminderToast,
@@ -15,12 +16,15 @@ import type { HealthSubTab } from './components/CycleHealthTracker';
 import { useAppDisplayPrefs } from './hooks/useAppDisplayPrefs';
 import { todayKey, useStudyStore } from './hooks/useStudyStore';
 import { useWellnessTimers } from './hooks/useWellnessTimers';
-import { createDefaultSharedPet } from './utils/petEngine';
+import { createDefaultSharedPet, type CrossAppQuestContext } from './utils/petEngine';
 import type { AppView, HealthReminder, StudyPack, WorkspaceTab } from './types/study';
 
 // Route-level code splitting: only Dashboard loads on startup!
 const SharedPetHub = lazy(() =>
   import('./components/SharedPetHub').then((m) => ({ default: m.SharedPetHub }))
+);
+const SleepWidgetHub = lazy(() =>
+  import('./components/SleepWidgetHub').then((m) => ({ default: m.SleepWidgetHub }))
 );
 const CoupleActivities = lazy(() =>
   import('./components/CoupleActivities').then((m) => ({ default: m.CoupleActivities }))
@@ -53,6 +57,8 @@ const TogetherHub = lazy(() =>
   import('./components/TogetherHub').then((m) => ({ default: m.TogetherHub }))
 );
 
+const SESSION_MOOD_KEY = 'phuc_nhi_session_mood_v2';
+
 function ViewLoader() {
   return (
     <div className="cute-card p-10 flex flex-col items-center justify-center gap-3 text-rose-600 my-6">
@@ -69,6 +75,13 @@ export function App() {
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('lessons');
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [checkInModalOpen, setCheckInModalOpen] = useState(false);
+  const [sessionMoodDone, setSessionMoodDone] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(SESSION_MOOD_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [dueReminder, setDueReminder] = useState<HealthReminder | null>(null);
   const [dismissedRemKeys, setDismissedRemKeys] = useState<Record<string, number>>({});
@@ -77,7 +90,17 @@ export function App() {
   const store = useStudyStore(view, display.liteMode);
 
   const isGateLocked = store.role === 'nhi' && !store.hasCheckedInToday;
+  const showSessionMoodModal = !isGateLocked && store.role === 'nhi' && !sessionMoodDone;
   const photoReminderHours = store.data.coupleMeta.photoReminderHours || 6;
+
+  const markSessionMoodDone = useCallback(() => {
+    setSessionMoodDone(true);
+    try {
+      sessionStorage.setItem(SESSION_MOOD_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const timers = useWellnessTimers({
     waterReminderMinutes: store.data.coupleMeta.waterReminderMinutes || 30,
@@ -190,6 +213,7 @@ export function App() {
   }, [display.liteMode]);
 
   const handleOpenPet = useCallback(() => handleNavigate('pet'), [handleNavigate]);
+  const handleOpenSleep = useCallback(() => handleNavigate('sleep'), [handleNavigate]);
   const handleOpenImporter = useCallback(() => handleNavigate('importer'), [handleNavigate]);
   const handleOpenMemories = useCallback(() => handleNavigate('memories'), [handleNavigate]);
   const handleOpenStats = useCallback(() => handleNavigate('stats'), [handleNavigate]);
@@ -219,6 +243,66 @@ export function App() {
     [store.addTodo]
   );
 
+  const today = todayKey();
+  const moodJournal = store.data.moodJournal || store.data.coupleMeta.moodJournal || [];
+  const sleepLogs = store.data.sleepLogs || store.data.coupleMeta.sleepLogs || [];
+  const activePet = store.data.sharedPet || store.data.coupleMeta.sharedPet || createDefaultSharedPet();
+
+  const waterMlToday =
+    store.data.cycleHealth.dailyLogs[today]?.waterMl ??
+    (store.data.wellness[today]?.waterCups || 0) * (store.data.cycleHealth.settings.waterCupMl || 250);
+  const waterGoalMl = store.data.cycleHealth.settings.waterGoalMl || 2250;
+
+  const questContext = useMemo<CrossAppQuestContext>(() => {
+    const todayLog = store.data.studyLogs[today] || { minutes: 0, pomodoroCount: 0 };
+    let quizAttemptsToday = 0;
+    let completedLessonsCount = 0;
+    for (const p of Object.values(store.data.progress)) {
+      completedLessonsCount += (p.completedLessonIds || []).length;
+      quizAttemptsToday += (p.attempts || []).filter((a) => (a.date || '').startsWith(today)).length;
+    }
+    const hasMoodToday =
+      moodJournal.some((m) => m.date === today) ||
+      store.data.checkIns.some((c) => c.date === today);
+    const hasSleepToday = sleepLogs.some((s) => s.date === today);
+    const chatSendersToday = new Set(
+      store.data.chatMessages
+        .filter((m) => (m.timestamp || '').startsWith(today))
+        .map((m) => m.sender)
+    );
+    const petActorsToday = new Set(
+      activePet.daily?.date === today ? activePet.daily.actors || [] : []
+    );
+    const bothActiveToday =
+      (chatSendersToday.has('nhi') && chatSendersToday.has('phuc')) ||
+      (petActorsToday.has('nhi') && petActorsToday.has('phuc'));
+
+    return {
+      hasMoodToday,
+      studyMinutesToday: todayLog.minutes || 0,
+      quizAttemptsToday,
+      completedLessonsCount,
+      waterMlToday,
+      hasSleepToday,
+      bothActiveToday,
+    };
+  }, [
+    today,
+    store.data.studyLogs,
+    store.data.progress,
+    store.data.checkIns,
+    store.data.chatMessages,
+    moodJournal,
+    sleepLogs,
+    activePet.daily,
+    waterMlToday,
+  ]);
+
+  const handleClaimUnlock = useCallback(
+    (questId: string) => store.claimPetUnlockQuest(questId, questContext),
+    [store.claimPetUnlockQuest, questContext]
+  );
+
   const renderDashboard = () => (
     <Dashboard
       data={store.data}
@@ -234,6 +318,7 @@ export function App() {
       onOpenLove={handleOpenLove}
       onOpenHealth={handleOpenHealth}
       onOpenPet={handleOpenPet}
+      onOpenSleep={handleOpenSleep}
       onOpenCheckInModal={handleOpenCheckIn}
       liteMode={display.liteMode}
       pomoMode={timers.pomoMode}
@@ -255,8 +340,6 @@ export function App() {
     />
   );
 
-  const activePet = store.data.sharedPet || store.data.coupleMeta.sharedPet || createDefaultSharedPet();
-
   return (
     <div className="min-h-screen flex flex-col relative">
       <AppBackdrop theme={display.bgTheme} liteMode={display.liteMode} />
@@ -277,7 +360,6 @@ export function App() {
         onToggleLiteMode={display.toggleLiteMode}
       />
 
-      {/* Auto-connect banner when opened from Magic Invite Link */}
       {store.connectBanner && (
         <div className="max-w-4xl mx-auto px-4 pt-3 w-full">
           <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-200 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2 shadow-sm animate-pop-in">
@@ -304,12 +386,31 @@ export function App() {
               pet={activePet}
               role={store.role}
               liteMode={display.liteMode}
+              questContext={questContext}
               onPerformActivity={store.performPetActivity}
               onTapPet={store.tapPet}
               onClaimQuest={store.claimPetQuestReward}
+              onClaimUnlockQuest={handleClaimUnlock}
+              onBuyPantryFood={store.buyPetPantryFood}
               onUpdateProfile={store.updatePetProfile}
               onEquipOrBuyAccessory={store.equipOrBuyPetAccessory}
               onEquipOrBuyScene={store.equipOrBuyPetScene}
+              onNavigateView={(v) => handleNavigate(v)}
+            />
+          )}
+
+          {view === 'sleep' && (
+            <SleepWidgetHub
+              role={store.role}
+              pet={activePet}
+              moodJournal={moodJournal}
+              sleepLogs={sleepLogs}
+              partnerStatuses={store.data.partnerStatuses}
+              anniversaryDate={store.data.coupleMeta.anniversaryDate}
+              waterMlToday={waterMlToday}
+              waterGoalMl={waterGoalMl}
+              onRecordSleep={store.recordSleepSession}
+              onImportNativeSleep={store.importNativeSleepLogs}
             />
           )}
 
@@ -456,8 +557,22 @@ export function App() {
 
       {isGateLocked && (
         <StudyCheckInGate
-          onSubmit={store.submitCheckIn}
+          onSubmit={(payload) => {
+            store.submitCheckIn(payload);
+            markSessionMoodDone();
+          }}
           onSwitchToPhuc={() => store.setRole('phuc')}
+        />
+      )}
+
+      {showSessionMoodModal && (
+        <MoodEntryModal
+          open
+          onSubmit={(payload) => {
+            store.recordMoodCheckIn(payload);
+            markSessionMoodDone();
+          }}
+          onDismiss={markSessionMoodDone}
         />
       )}
 

@@ -17,9 +17,11 @@ import type {
   LovePoke,
   MediaItem,
   MemoryComment,
+  MoodJournalEntry,
   PackProgress,
   ScheduleItem,
   SharedMemory,
+  SleepSessionRecord,
   StudyPack,
   TodoItem,
 } from '../types/study';
@@ -610,9 +612,46 @@ export function mergeAppData(remote: Partial<AppData> | null, local: AppData): A
   const remotePet = remote.sharedPet || rMeta?.sharedPet;
   const localPet = local.sharedPet || lMeta?.sharedPet;
   const sharedPet = remotePet || localPet ? mergeSharedPet(remotePet, localPet) : undefined;
-  const coupleMeta = sharedPet
-    ? { ...coupleMetaBase, sharedPet }
-    : coupleMetaBase;
+
+  // MoodJournal (deduped by id, newest first, max 40)
+  const moodMap = new Map<string, MoodJournalEntry>();
+  for (const m of [
+    ...(remote.moodJournal || []),
+    ...(rMeta?.moodJournal || []),
+    ...(local.moodJournal || []),
+    ...(lMeta?.moodJournal || []),
+  ]) {
+    if (m && m.id) moodMap.set(m.id, m);
+  }
+  const moodJournal = Array.from(moodMap.values())
+    .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+    .slice(0, 40);
+
+  // SleepLogs (deduped by id, newest first, max 30)
+  const sleepMap = new Map<string, SleepSessionRecord>();
+  for (const s of [
+    ...(remote.sleepLogs || []),
+    ...(rMeta?.sleepLogs || []),
+    ...(local.sleepLogs || []),
+    ...(lMeta?.sleepLogs || []),
+  ]) {
+    if (s && s.id) {
+      const prev = sleepMap.get(s.id);
+      if (!prev || (s.updatedAt || '') >= (prev.updatedAt || '')) {
+        sleepMap.set(s.id, s);
+      }
+    }
+  }
+  const sleepLogs = Array.from(sleepMap.values())
+    .sort((a, b) => (b.wakeTimeIso || b.updatedAt || '').localeCompare(a.wakeTimeIso || a.updatedAt || ''))
+    .slice(0, 30);
+
+  const coupleMeta = {
+    ...coupleMetaBase,
+    ...(sharedPet ? { sharedPet } : {}),
+    ...(moodJournal.length > 0 ? { moodJournal: moodJournal.slice(0, 20) } : {}),
+    ...(sleepLogs.length > 0 ? { sleepLogs: sleepLogs.slice(0, 14) } : {}),
+  };
 
   // Streak
   const rStreak = remote.streak || { current: 0, best: 0, lastStudyDate: null };
@@ -650,6 +689,8 @@ export function mergeAppData(remote: Partial<AppData> | null, local: AppData): A
     coupleMeta,
     cycleHealth,
     ...(sharedPet ? { sharedPet } : {}),
+    moodJournal,
+    sleepLogs,
     deletedIds,
   };
 }

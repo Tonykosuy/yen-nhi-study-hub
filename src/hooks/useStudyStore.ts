@@ -22,15 +22,26 @@ import {
   sendOpsBeacon,
   sendTypingSignal,
 } from '../services/sheetsSync';
-import { getAccessoryDef, getSceneDef } from '../data/petCatalog';
+import { getAccessoryDef, getSceneDef, getSpeciesMeta } from '../data/petCatalog';
 import {
   applyPetActivity,
   applyTapPet,
+  buyPantryFood,
   claimPetQuest,
+  claimUnlockQuest,
+  computeEffectivePetStats,
   createDefaultSharedPet,
+  getPetLevelInfo,
   mergeSharedPet,
+  type CrossAppQuestContext,
   type PetActionResult,
 } from '../utils/petEngine';
+import { formatLitersVi } from '../utils/cycleEngine';
+import {
+  fetchNativeSleepStatus,
+  isNativeAndroid,
+  pushNativeWidgetSnapshot,
+} from '../services/nativeCompanion';
 import { playChime } from '../utils/soundEffects';
 import type {
   AppData,
@@ -46,6 +57,7 @@ import type {
   HealthReminder,
   LoveCoupon,
   MediaItem,
+  MoodJournalEntry,
   PackProgress,
   PartnerLocation,
   PartnerPresenceState,
@@ -58,6 +70,7 @@ import type {
   SharedMemory,
   SharedPetState,
   SheetsSyncConfig,
+  SleepSessionRecord,
   StudyPack,
   SyncChannelRevs,
   SyncOp,
@@ -350,6 +363,8 @@ function createInitialData(): AppData {
     coupleMeta: defaultCoupleMeta(),
     cycleHealth: defaultCycleHealth(),
     sharedPet: createDefaultSharedPet(),
+    moodJournal: [],
+    sleepLogs: [],
     deletedIds: {},
   };
 }
@@ -384,6 +399,20 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
     parsed.sharedPet || parsed.coupleMeta?.sharedPet,
     base.sharedPet
   );
+  const moodJournal = (
+    Array.isArray(parsed.moodJournal) && parsed.moodJournal.length > 0
+      ? parsed.moodJournal
+      : Array.isArray(parsed.coupleMeta?.moodJournal)
+        ? parsed.coupleMeta!.moodJournal!
+        : []
+  ).slice(0, 40);
+  const sleepLogs = (
+    Array.isArray(parsed.sleepLogs) && parsed.sleepLogs.length > 0
+      ? parsed.sleepLogs
+      : Array.isArray(parsed.coupleMeta?.sleepLogs)
+        ? parsed.coupleMeta!.sleepLogs!
+        : []
+  ).slice(0, 30);
 
   return {
     version: 1,
@@ -451,10 +480,14 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
             : base.coupleMeta.countdowns,
           updatedAt: parsed.coupleMeta.updatedAt || base.coupleMeta.updatedAt,
           sharedPet,
+          moodJournal: moodJournal.slice(0, 20),
+          sleepLogs: sleepLogs.slice(0, 14),
         }
-      : { ...base.coupleMeta, sharedPet },
+      : { ...base.coupleMeta, sharedPet, moodJournal: moodJournal.slice(0, 20), sleepLogs: sleepLogs.slice(0, 14) },
     cycleHealth,
     sharedPet,
+    moodJournal,
+    sleepLogs,
     deletedIds,
   };
 }
@@ -1278,10 +1311,13 @@ export function useStudyStore(activeView: AppView = 'dashboard', liteMode = fals
     [mutateData]
   );
 
-  // Check-ins (flexible: photo OR random question answer!)
+  // Check-ins (flexible: mood + open-ended question OR photo!)
   const submitCheckIn = useCallback(
     (payload: {
       mode: 'photo' | 'question';
+      moodId?: string;
+      moodEmoji?: string;
+      moodLabel?: string;
       photoDataUrl?: string;
       question?: string;
       caption: string;
@@ -1291,6 +1327,8 @@ export function useStudyStore(activeView: AppView = 'dashboard', liteMode = fals
       const date = todayKey();
       const id = `ci-${Date.now().toString(36)}`;
       const isPhoto = payload.mode === 'photo' && Boolean(payload.photoDataUrl);
+      const moodEmoji = payload.moodEmoji || '🌸';
+      const moodLabel = payload.moodLabel || 'Bình yên';
       const finalCaption =
         payload.caption.trim() ||
         (isPhoto
@@ -1306,9 +1344,22 @@ export function useStudyStore(activeView: AppView = 'dashboard', liteMode = fals
         caption: finalCaption,
         subject: payload.subject,
       };
+      const moodEntry: MoodJournalEntry | null = payload.moodId
+        ? {
+            id: `mj-${id}`,
+            role: 'nhi',
+            moodId: payload.moodId,
+            moodEmoji,
+            moodLabel,
+            question: payload.question || 'Điểm danh ảnh đầu ngày',
+            answer: finalCaption,
+            date,
+            timestamp: now,
+          }
+        : null;
       const chatText = isPhoto
-        ? finalCaption
-        : `💬 Điểm danh hôm nay${payload.question ? ` (${payload.question})` : ''}: "${finalCaption}"${payload.subject ? ` • Môn: ${payload.subject}` : ''}`;
+        ? `${moodEmoji} ${moodLabel} — ${finalCaption}`
+        : `${moodEmoji} Tâm trạng ${moodLabel}${payload.question ? ` (${payload.question})` : ''}: "${finalCaption}"${payload.subject ? ` • Môn: ${payload.subject}` : ''}`;
       const msg: ChatMessage = {
         id: `msg-${id}`,
         sender: 'nhi',
@@ -1320,16 +1371,41 @@ export function useStudyStore(activeView: AppView = 'dashboard', liteMode = fals
       };
       seenChatIdsRef.current.add(msg.id);
       mutateData(
-        (prev) => ({
-          ...prev,
-          checkIns: [checkIn, ...prev.checkIns].slice(0, 30),
-          chatMessages: [...prev.chatMessages, msg].slice(-250),
-          lovePoints: (prev.lovePoints || 0) + 10,
-        }),
+        (prev) => {
+          const nextMoodJournal = moodEntry
+            ? [moodEntry, ...(prev.moodJournal || [])].slice(0, 40)
+            : prev.moodJournal || [];
+          const nextStatuses = {
+            ...prev.partnerStatuses,
+            nhi: {
+              mood: `${moodEmoji} ${moodLabel}`,
+              statusText: finalCaption.slice(0, 80),
+              updatedAt: now,
+            },
+          };
+          return {
+            ...prev,
+            checkIns: [checkIn, ...prev.checkIns].slice(0, 30),
+            chatMessages: [...prev.chatMessages, msg].slice(-250),
+            moodJournal: nextMoodJournal,
+            partnerStatuses: nextStatuses,
+            coupleMeta: {
+              ...prev.coupleMeta,
+              moodJournal: nextMoodJournal.slice(0, 20),
+              updatedAt: now,
+            },
+            lovePoints: (prev.lovePoints || 0) + 10,
+          };
+        },
         (next) => [
           makeOp('couple_upsert', { collection: 'checkIns', id, item: checkIn }, id),
           makeOp('chat_send', msg, msg.id),
-          makeOp('meta_patch', { lovePoints: next.lovePoints }),
+          makeOp('meta_patch', {
+            lovePoints: next.lovePoints,
+            partnerStatuses: next.partnerStatuses,
+            moodJournal: next.moodJournal,
+            coupleMeta: next.coupleMeta,
+          }),
         ],
         true,
         150
@@ -2685,6 +2761,231 @@ export function useStudyStore(activeView: AppView = 'dashboard', liteMode = fals
     [commitSharedPet]
   );
 
+  const claimPetUnlockQuest = useCallback(
+    (questId: string, ctx: CrossAppQuestContext) => {
+      const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+      const res = claimUnlockQuest(current, questId, ctx);
+      if (res.ok) {
+        commitSharedPet(res.nextPet, res.lovePointsReward);
+      }
+      return res;
+    },
+    [commitSharedPet]
+  );
+
+  const buyPetPantryFood = useCallback(
+    (activityId: string) => {
+      const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+      const res = buyPantryFood(current, activityId);
+      if (res.ok) {
+        commitSharedPet(res.nextPet);
+      }
+      return { ok: res.ok, message: res.message };
+    },
+    [commitSharedPet]
+  );
+
+  const recordMoodCheckIn = useCallback(
+    (payload: {
+      moodId: string;
+      moodEmoji: string;
+      moodLabel: string;
+      question: string;
+      answer: string;
+    }) => {
+      const now = new Date().toISOString();
+      const date = todayKey();
+      const id = `mj-${Date.now().toString(36)}`;
+      const entry: MoodJournalEntry = {
+        id,
+        role: roleRef.current,
+        moodId: payload.moodId,
+        moodEmoji: payload.moodEmoji,
+        moodLabel: payload.moodLabel,
+        question: payload.question,
+        answer: payload.answer.trim(),
+        date,
+        timestamp: now,
+      };
+      const chatMsg: ChatMessage = {
+        id: `msg-${id}`,
+        sender: roleRef.current,
+        text: `${payload.moodEmoji} Tâm trạng ${payload.moodLabel} (${payload.question}): "${entry.answer}"`,
+        isCheckIn: true,
+        liked: false,
+        timestamp: now,
+      };
+      seenChatIdsRef.current.add(chatMsg.id);
+      mutateData(
+        (prev) => {
+          const nextJournal = [entry, ...(prev.moodJournal || [])].slice(0, 40);
+          const nextStatuses = {
+            ...prev.partnerStatuses,
+            [roleRef.current]: {
+              mood: `${payload.moodEmoji} ${payload.moodLabel}`,
+              statusText: entry.answer.slice(0, 80),
+              updatedAt: now,
+            },
+          };
+          return {
+            ...prev,
+            moodJournal: nextJournal,
+            partnerStatuses: nextStatuses,
+            chatMessages: [...prev.chatMessages, chatMsg].slice(-250),
+            lovePoints: (prev.lovePoints || 0) + 5,
+            coupleMeta: {
+              ...prev.coupleMeta,
+              moodJournal: nextJournal.slice(0, 20),
+              updatedAt: now,
+            },
+          };
+        },
+        (next) => [
+          makeOp('chat_send', chatMsg, chatMsg.id),
+          makeOp('meta_patch', {
+            moodJournal: next.moodJournal,
+            partnerStatuses: next.partnerStatuses,
+            lovePoints: next.lovePoints,
+            coupleMeta: next.coupleMeta,
+          }),
+        ],
+        false,
+        250
+      );
+    },
+    [mutateData]
+  );
+
+  const recordSleepSession = useCallback(
+    (entry: SleepSessionRecord) => {
+      const now = entry.updatedAt || new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const map = new Map<string, SleepSessionRecord>();
+          for (const item of [entry, ...(prev.sleepLogs || [])]) {
+            if (item && item.id) map.set(item.id, item);
+          }
+          const nextSleep = Array.from(map.values())
+            .sort((a, b) => (b.wakeTimeIso || b.updatedAt).localeCompare(a.wakeTimeIso || a.updatedAt))
+            .slice(0, 30);
+          return {
+            ...prev,
+            sleepLogs: nextSleep,
+            coupleMeta: {
+              ...prev.coupleMeta,
+              sleepLogs: nextSleep.slice(0, 14),
+              updatedAt: now,
+            },
+          };
+        },
+        (next) => [
+          makeOp('meta_patch', {
+            sleepLogs: next.sleepLogs,
+            coupleMeta: next.coupleMeta,
+          }),
+        ],
+        false,
+        350
+      );
+    },
+    [mutateData]
+  );
+
+  const importNativeSleepLogs = useCallback(async () => {
+    if (!isNativeAndroid()) {
+      return {
+        ok: false,
+        count: 0,
+        message: 'Chỉ bản APK Samsung Android mới tự đọc được dữ liệu từ Trợ năng. Bạn có thể bấm giờ ngủ hoặc nhập tay ngay bên dưới!',
+      };
+    }
+    const status = await fetchNativeSleepStatus();
+    if (status.sleepLogs.length === 0) {
+      return {
+        ok: true,
+        count: 0,
+        message: status.accessibilityEnabled
+          ? 'Trợ năng đang bật và hoạt động bình thường! Đêm nay sau khi ngủ dậy dữ liệu sẽ tự xuất hiện.'
+          : 'Chưa bật Trợ năng — hãy bấm "Mở Cài đặt Trợ năng Samsung" để bật tự động đo giấc ngủ nhé!',
+      };
+    }
+    let added = 0;
+    const existingIds = new Set((dataRef.current.sleepLogs || []).map((s) => s.id));
+    for (const rec of status.sleepLogs) {
+      if (rec && rec.id && !existingIds.has(rec.id)) {
+        recordSleepSession({ ...rec, role: roleRef.current });
+        added += 1;
+      }
+    }
+    return {
+      ok: true,
+      count: added,
+      message: added > 0 ? `Đã đồng bộ ${added} phiên ngủ mới từ Trợ năng!` : 'Dữ liệu giấc ngủ đã mới nhất rồi!',
+    };
+  }, [recordSleepSession]);
+
+  // Auto-pull native Android sleep sessions on mount & resume
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    void importNativeSleepLogs();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void importNativeSleepLogs();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [importNativeSleepLogs]);
+
+  // Auto-push compact snapshot to Samsung Native Home-Screen Widgets (debounced 1s)
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const t = window.setTimeout(() => {
+      const d = dataRef.current;
+      const pet = d.sharedPet || d.coupleMeta.sharedPet || createDefaultSharedPet();
+      const petLv = getPetLevelInfo(pet.xp, pet.adoptedAt);
+      const petStats = computeEffectivePetStats(pet);
+      const species = getSpeciesMeta(pet.species);
+      const annivMs = new Date(`${d.coupleMeta.anniversaryDate || '2026-11-16'}T00:00:00`).getTime();
+      const todayMidnight = new Date();
+      todayMidnight.setHours(0, 0, 0, 0);
+      const daysTogether = Math.max(1, Math.round((todayMidnight.getTime() - annivMs) / 86400000) + 1);
+      const latestSleep = (d.sleepLogs || []).find((s) => s.role === 'nhi') || (d.sleepLogs || [])[0];
+      const fmtHM = (iso: string) => {
+        const dt = new Date(iso);
+        return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      };
+      const today = todayKey();
+      const waterMl =
+        d.cycleHealth.dailyLogs[today]?.waterMl ??
+        (d.wellness[today]?.waterCups || 0) * (d.cycleHealth.settings.waterCupMl || 250);
+      const waterGoal = d.cycleHealth.settings.waterGoalMl || 2250;
+      const latestMood = (d.moodJournal || [])[0];
+
+      void pushNativeWidgetSnapshot({
+        petEmoji: species.emoji,
+        petName: pet.name,
+        petLevel: petLv.level,
+        petHunger: petStats.hunger,
+        petHappiness: petStats.happiness,
+        petCoins: pet.coins,
+        petNote: pet.recentLogs?.[0]?.title || 'Chạm để chăm bé ngay!',
+        daysTogether,
+        nhiMood: d.partnerStatuses.nhi.mood,
+        phucMood: d.partnerStatuses.phuc.mood,
+        latestMoodAnswer: latestMood ? `${latestMood.moodEmoji} “${latestMood.answer}”` : 'Chạm mở app để tâm sự nhé!',
+        sleepDurationText: latestSleep
+          ? `${Math.floor(latestSleep.durationMinutes / 60)}g ${latestSleep.durationMinutes % 60}p`
+          : 'Chưa ghi nhận',
+        sleepRangeText: latestSleep
+          ? `${fmtHM(latestSleep.sleepStartIso)} → ${fmtHM(latestSleep.wakeTimeIso)}`
+          : 'Bật Trợ năng để tự đo giờ ngủ/dậy',
+        waterText: `${formatLitersVi(waterMl)} / ${formatLitersVi(waterGoal)} L`,
+      });
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [data.sharedPet, data.moodJournal, data.sleepLogs, data.partnerStatuses, data.wellness, data.cycleHealth.dailyLogs, data.coupleMeta.anniversaryDate]);
+
   // Derived counters
   const today = todayKey();
   const hasCheckedInToday = data.checkIns.some((c) => c.date === today);
@@ -2801,6 +3102,11 @@ export function useStudyStore(activeView: AppView = 'dashboard', liteMode = fals
     performPetActivity,
     tapPet,
     claimPetQuestReward,
+    claimPetUnlockQuest,
+    buyPetPantryFood,
+    recordMoodCheckIn,
+    recordSleepSession,
+    importNativeSleepLogs,
     updatePetProfile,
     equipOrBuyPetAccessory,
     equipOrBuyPetScene,

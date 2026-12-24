@@ -12,6 +12,7 @@ import {
   Loader2,
   MapPin,
   MessageCircleHeart,
+  Moon,
   Palette,
   PawPrint,
   Sparkles,
@@ -142,6 +143,10 @@ export const Navbar = memo(function Navbar({
             <button onClick={() => onNavigate('pet')} className={navBtnClass(currentView === 'pet')}>
               <PawPrint className="w-3.5 h-3.5" />
               Thú cưng
+            </button>
+            <button onClick={() => onNavigate('sleep')} className={navBtnClass(currentView === 'sleep')}>
+              <Moon className="w-3.5 h-3.5" />
+              Giấc ngủ
             </button>
             <button onClick={() => onNavigate('importer')} className={navBtnClass(currentView === 'importer')}>
               <Sparkles className="w-3.5 h-3.5" />

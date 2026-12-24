@@ -2,10 +2,14 @@ import {
   PET_QUESTS,
   PET_STAGES,
   PET_TAP_MESSAGES,
+  PET_UNLOCK_QUESTS,
+  STARTER_UNLOCKED_ACTIVITIES,
   getActivityDef,
   getSpeciesMeta,
+  getUnlockQuestDef,
   type PetQuestDef,
   type PetStageMeta,
+  type PetUnlockQuestDef,
 } from '../data/petCatalog';
 import type {
   PetAccessoryId,
@@ -120,8 +124,28 @@ export function createDefaultSharedPet(now = new Date()): SharedPetState {
     cooldowns: {},
     daily: createDefaultDaily(today),
     recentLogs: [],
+    foodInventory: {
+      eat_bento: 1,
+      eat_cake: 1,
+      drink_tea: 1,
+    },
+    unlockedActivities: [...STARTER_UNLOCKED_ACTIVITIES],
+    claimedUnlockQuestIds: [],
     updatedAt: iso,
   };
+}
+
+export function isActivityUnlocked(pet: SharedPetState, activityId: string): boolean {
+  const def = getActivityDef(activityId);
+  if (!def) return false;
+  if (!def.unlockQuestId) return true;
+  if (STARTER_UNLOCKED_ACTIVITIES.includes(activityId)) return true;
+  return (pet.unlockedActivities || []).includes(activityId);
+}
+
+export function getPantryCount(pet: SharedPetState, activityId: string): number {
+  const inv = pet.foodInventory || {};
+  return Math.max(0, Math.floor(Number(inv[activityId] || 0)));
 }
 
 export function normalizeDailyForDate(daily: PetDailyProgress | undefined, dateKey: string): PetDailyProgress {
@@ -195,6 +219,8 @@ export interface PetActionResult {
   stageChanged: boolean;
   newLevel: number;
   cooldownRemainingSec?: number;
+  lockedQuestId?: string;
+  outOfStock?: boolean;
   error?: string;
 }
 
@@ -230,6 +256,46 @@ export function applyPetActivity(
     };
   }
 
+  // Quest-gate check
+  if (!isActivityUnlocked(pet, activityId)) {
+    const q = def.unlockQuestId ? getUnlockQuestDef(def.unlockQuestId) : undefined;
+    return {
+      ok: false,
+      nextPet: pet,
+      reactionText: '',
+      xpGained: 0,
+      coinsGained: 0,
+      leveledUp: false,
+      hatched: false,
+      stageChanged: false,
+      newLevel: getPetLevelInfo(pet.xp, pet.adoptedAt).level,
+      lockedQuestId: def.unlockQuestId,
+      error: q
+        ? `Cần hoàn thành nhiệm vụ «${q.title}» để mở khóa ${def.title}!`
+        : 'Hoạt động này đang bị khóa — làm nhiệm vụ để mở khóa nhé!',
+    };
+  }
+
+  // Pantry stock check for premium food items
+  if (def.requiresPantry) {
+    const stock = getPantryCount(pet, activityId);
+    if (stock <= 0) {
+      return {
+        ok: false,
+        nextPet: pet,
+        reactionText: '',
+        xpGained: 0,
+        coinsGained: 0,
+        leveledUp: false,
+        hatched: false,
+        stageChanged: false,
+        newLevel: getPetLevelInfo(pet.xp, pet.adoptedAt).level,
+        outOfStock: true,
+        error: `Đã hết ${def.title} trong kho! Hoàn thành nhiệm vụ hằng ngày hoặc mua thêm bằng xu nhé.`,
+      };
+    }
+  }
+
   const nowDate = new Date(nowIso);
   const nowMs = nowDate.getTime();
   const rem = getCooldownRemainingSec(pet, activityId, def.cooldownSec, nowMs);
@@ -258,6 +324,11 @@ export function applyPetActivity(
     intellect: clampStat(decayed.intellect + (def.effects.intellect || 0)),
     bond: clampStat(decayed.bond + (def.effects.bond || 0)),
   };
+
+  const nextInventory: Record<string, number> = { ...(pet.foodInventory || {}) };
+  if (def.requiresPantry) {
+    nextInventory[activityId] = Math.max(0, getPantryCount(pet, activityId) - 1);
+  }
 
   const species = getSpeciesMeta(pet.species);
   const isFavorite = species.favoriteActivityId === activityId;
@@ -301,6 +372,7 @@ export function applyPetActivity(
     totalInteractions: (pet.totalInteractions || 0) + 1,
     cooldowns: { ...(pet.cooldowns || {}), [activityId]: nowIso },
     daily,
+    foodInventory: nextInventory,
     recentLogs: [logEntry, ...(pet.recentLogs || [])].slice(0, 30),
     updatedAt: nowIso,
   };
@@ -392,6 +464,197 @@ export function applyTapPet(
   };
 }
 
+export interface CrossAppQuestContext {
+  hasMoodToday: boolean;
+  studyMinutesToday: number;
+  quizAttemptsToday: number;
+  completedLessonsCount: number;
+  waterMlToday: number;
+  hasSleepToday: boolean;
+  bothActiveToday: boolean;
+}
+
+export interface UnlockQuestStatus {
+  def: PetUnlockQuestDef;
+  progress: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export function getCrossAppUnlockQuestProgress(
+  pet: SharedPetState,
+  ctx: CrossAppQuestContext
+): UnlockQuestStatus[] {
+  const claimedIds = pet.claimedUnlockQuestIds || [];
+  return PET_UNLOCK_QUESTS.map((def) => {
+    let progress = 0;
+    switch (def.metric) {
+      case 'mood':
+        progress = ctx.hasMoodToday ? 1 : 0;
+        break;
+      case 'study':
+        progress =
+          ctx.studyMinutesToday >= 10 || ctx.quizAttemptsToday > 0 || ctx.completedLessonsCount > 0
+            ? 1
+            : 0;
+        break;
+      case 'water':
+        progress = Math.min(def.target, Math.max(0, Math.round(ctx.waterMlToday)));
+        break;
+      case 'sleep':
+        progress = ctx.hasSleepToday ? 1 : 0;
+        break;
+      case 'coop':
+        progress = ctx.bothActiveToday ? 2 : 1;
+        break;
+    }
+    const completed = progress >= def.target;
+    return {
+      def,
+      progress,
+      completed,
+      claimed: claimedIds.includes(def.id),
+    };
+  });
+}
+
+export function claimUnlockQuest(
+  pet: SharedPetState,
+  questId: string,
+  ctx: CrossAppQuestContext,
+  nowIso = new Date().toISOString()
+): {
+  ok: boolean;
+  nextPet: SharedPetState;
+  xpReward: number;
+  coinReward: number;
+  lovePointsReward: number;
+  unlockedTitles: string[];
+  foodRewards: Record<string, number>;
+  error?: string;
+} {
+  const status = getCrossAppUnlockQuestProgress(pet, ctx).find((q) => q.def.id === questId);
+  if (!status) {
+    return {
+      ok: false,
+      nextPet: pet,
+      xpReward: 0,
+      coinReward: 0,
+      lovePointsReward: 0,
+      unlockedTitles: [],
+      foodRewards: {},
+      error: 'Không tìm thấy nhiệm vụ mở khóa này.',
+    };
+  }
+  if (status.claimed) {
+    return {
+      ok: false,
+      nextPet: pet,
+      xpReward: 0,
+      coinReward: 0,
+      lovePointsReward: 0,
+      unlockedTitles: [],
+      foodRewards: {},
+      error: 'Bạn đã mở khóa nhiệm vụ này rồi!',
+    };
+  }
+  if (!status.completed) {
+    return {
+      ok: false,
+      nextPet: pet,
+      xpReward: 0,
+      coinReward: 0,
+      lovePointsReward: 0,
+      unlockedTitles: [],
+      foodRewards: {},
+      error: `Chưa hoàn thành yêu cầu: ${status.def.title}`,
+    };
+  }
+
+  const nextUnlocked = Array.from(
+    new Set([
+      ...STARTER_UNLOCKED_ACTIVITIES,
+      ...(pet.unlockedActivities || []),
+      ...status.def.unlockActivityIds,
+    ])
+  );
+  const nextClaimed = Array.from(new Set([...(pet.claimedUnlockQuestIds || []), questId]));
+  const nextInv: Record<string, number> = { ...(pet.foodInventory || {}) };
+  for (const [fid, qty] of Object.entries(status.def.foodRewards)) {
+    nextInv[fid] = getPantryCount(pet, fid) + qty;
+  }
+
+  const unlockedTitles = status.def.unlockActivityIds.map(
+    (aid) => getActivityDef(aid)?.title || aid
+  );
+
+  const nextPet: SharedPetState = {
+    ...pet,
+    xp: (pet.xp || 0) + status.def.xpReward,
+    coins: (pet.coins || 0) + status.def.coinReward,
+    unlockedActivities: nextUnlocked,
+    claimedUnlockQuestIds: nextClaimed,
+    foodInventory: nextInv,
+    recentLogs: [
+      {
+        id: `puq-${Date.now().toString(36)}`,
+        activityId: `unlock:${questId}`,
+        title: `Mở khóa: ${status.def.title}`,
+        emoji: status.def.emoji,
+        actor: 'nhi' as UserRole,
+        xpGained: status.def.xpReward,
+        coinsGained: status.def.coinReward,
+        timestamp: nowIso,
+      },
+      ...(pet.recentLogs || []),
+    ].slice(0, 30),
+    updatedAt: nowIso,
+  };
+
+  return {
+    ok: true,
+    nextPet,
+    xpReward: status.def.xpReward,
+    coinReward: status.def.coinReward,
+    lovePointsReward: status.def.lovePointsReward,
+    unlockedTitles,
+    foodRewards: status.def.foodRewards,
+  };
+}
+
+export function buyPantryFood(
+  pet: SharedPetState,
+  activityId: string,
+  nowIso = new Date().toISOString()
+): { ok: boolean; nextPet: SharedPetState; message: string } {
+  const def = getActivityDef(activityId);
+  if (!def || !def.requiresPantry || !def.pantryBuyCost) {
+    return { ok: false, nextPet: pet, message: 'Món này không cần mua thêm trong kho.' };
+  }
+  if (!isActivityUnlocked(pet, activityId)) {
+    return { ok: false, nextPet: pet, message: `Hãy làm nhiệm vụ để mở khóa ${def.title} trước nhé!` };
+  }
+  if ((pet.coins || 0) < def.pantryBuyCost) {
+    return {
+      ok: false,
+      nextPet: pet,
+      message: `Cần ${def.pantryBuyCost} xu sao (hiện có ${pet.coins} xu).`,
+    };
+  }
+  const nextInv: Record<string, number> = { ...(pet.foodInventory || {}) };
+  nextInv[activityId] = getPantryCount(pet, activityId) + 1;
+  return {
+    ok: true,
+    nextPet: {
+      ...pet,
+      coins: pet.coins - def.pantryBuyCost,
+      foodInventory: nextInv,
+      updatedAt: nowIso,
+    },
+    message: `Đã mua thêm 1 ${def.emoji} ${def.title} vào kho!`,
+  };
+}
+
 export interface PetQuestStatus {
   def: PetQuestDef;
   progress: number;
@@ -443,26 +706,34 @@ export function claimPetQuest(
   xpReward: number;
   coinReward: number;
   lovePointsReward: number;
+  foodRewards: Record<string, number>;
   error?: string;
 } {
   const status = getPetQuestProgress(pet, todayStr).find((q) => q.def.id === questId);
   if (!status) {
-    return { ok: false, nextPet: pet, xpReward: 0, coinReward: 0, lovePointsReward: 0, error: 'Nhiệm vụ không tồn tại.' };
+    return { ok: false, nextPet: pet, xpReward: 0, coinReward: 0, lovePointsReward: 0, foodRewards: {}, error: 'Nhiệm vụ không tồn tại.' };
   }
   if (!status.completed) {
-    return { ok: false, nextPet: pet, xpReward: 0, coinReward: 0, lovePointsReward: 0, error: 'Chưa đủ điều kiện nhận thưởng.' };
+    return { ok: false, nextPet: pet, xpReward: 0, coinReward: 0, lovePointsReward: 0, foodRewards: {}, error: 'Chưa đủ điều kiện nhận thưởng.' };
   }
   if (status.claimed) {
-    return { ok: false, nextPet: pet, xpReward: 0, coinReward: 0, lovePointsReward: 0, error: 'Đã nhận thưởng hôm nay rồi.' };
+    return { ok: false, nextPet: pet, xpReward: 0, coinReward: 0, lovePointsReward: 0, foodRewards: {}, error: 'Đã nhận thưởng hôm nay rồi.' };
   }
 
   const daily = normalizeDailyForDate(pet.daily, todayStr);
   daily.claimedQuestIds = [...daily.claimedQuestIds, questId];
+  const nextInv: Record<string, number> = { ...(pet.foodInventory || {}) };
+  const foodRewards = status.def.foodRewards || {};
+  for (const [fid, qty] of Object.entries(foodRewards)) {
+    nextInv[fid] = getPantryCount(pet, fid) + qty;
+  }
+
   const nextPet: SharedPetState = {
     ...pet,
     xp: (pet.xp || 0) + status.def.xpReward,
     coins: (pet.coins || 0) + status.def.coinReward,
     daily,
+    foodInventory: nextInv,
     recentLogs: [
       {
         id: `pq-${Date.now().toString(36)}`,
@@ -485,6 +756,7 @@ export function claimPetQuest(
     xpReward: status.def.xpReward,
     coinReward: status.def.coinReward,
     lovePointsReward: status.def.lovePointsReward,
+    foodRewards,
   };
 }
 
@@ -493,8 +765,30 @@ export function mergeSharedPet(
   local?: SharedPetState | null
 ): SharedPetState {
   if (!remote && !local) return createDefaultSharedPet();
-  if (remote && !local) return { ...createDefaultSharedPet(), ...remote };
-  if (!remote && local) return { ...createDefaultSharedPet(), ...local };
+  if (remote && !local) {
+    const def = createDefaultSharedPet();
+    return {
+      ...def,
+      ...remote,
+      foodInventory: remote.foodInventory ?? def.foodInventory,
+      unlockedActivities: Array.from(
+        new Set([...STARTER_UNLOCKED_ACTIVITIES, ...(remote.unlockedActivities || [])])
+      ),
+      claimedUnlockQuestIds: remote.claimedUnlockQuestIds || [],
+    };
+  }
+  if (!remote && local) {
+    const def = createDefaultSharedPet();
+    return {
+      ...def,
+      ...local,
+      foodInventory: local.foodInventory ?? def.foodInventory,
+      unlockedActivities: Array.from(
+        new Set([...STARTER_UNLOCKED_ACTIVITIES, ...(local.unlockedActivities || [])])
+      ),
+      claimedUnlockQuestIds: local.claimedUnlockQuestIds || [],
+    };
+  }
 
   const r = remote!;
   const l = local!;
@@ -517,6 +811,36 @@ export function mergeSharedPet(
       ...(l.unlockedScenes || []),
     ])
   );
+  const unlockedActivities = Array.from(
+    new Set<string>([
+      ...STARTER_UNLOCKED_ACTIVITIES,
+      ...(r.unlockedActivities || []),
+      ...(l.unlockedActivities || []),
+    ])
+  );
+  const claimedUnlockQuestIds = Array.from(
+    new Set<string>([...(r.claimedUnlockQuestIds || []), ...(l.claimedUnlockQuestIds || [])])
+  );
+
+  // Merge food inventory: if exact same timestamp take max per item, else newer wins
+  let foodInventory: Record<string, number> = { eat_bento: 1, eat_cake: 1, drink_tea: 1 };
+  if ((r.updatedAt || '') === (l.updatedAt || '')) {
+    const keys = new Set([
+      ...Object.keys(r.foodInventory || {}),
+      ...Object.keys(l.foodInventory || {}),
+    ]);
+    for (const k of keys) {
+      foodInventory[k] = Math.max(
+        Number(r.foodInventory?.[k] || 0),
+        Number(l.foodInventory?.[k] || 0)
+      );
+    }
+  } else {
+    foodInventory = {
+      ...(older.foodInventory || {}),
+      ...(newer.foodInventory || {}),
+    };
+  }
 
   // Merge logs deduplicated by id
   const logMap = new Map<string, PetActivityLog>();
@@ -548,7 +872,6 @@ export function mergeSharedPet(
     daily = lDate >= rDate ? l.daily : r.daily;
   }
 
-  // Merge cooldowns keeping newest timestamp per key
   const cooldowns: Record<string, string> = { ...(older.cooldowns || {}) };
   for (const [k, v] of Object.entries(newer.cooldowns || {})) {
     if (!cooldowns[k] || v > cooldowns[k]) cooldowns[k] = v;
@@ -575,6 +898,9 @@ export function mergeSharedPet(
     stats: newer.stats || older.stats,
     unlockedAccessories,
     unlockedScenes,
+    unlockedActivities,
+    claimedUnlockQuestIds,
+    foodInventory,
     cooldowns,
     daily,
     recentLogs,

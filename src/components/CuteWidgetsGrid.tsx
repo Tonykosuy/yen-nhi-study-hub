@@ -10,6 +10,7 @@ import {
   Heart,
   HeartPulse,
   MapPin,
+  Moon,
   Music2,
   Pause,
   PawPrint,
@@ -37,6 +38,7 @@ import type {
   PartnerStatus,
   ScheduleItem,
   SharedPetState,
+  SleepSessionRecord,
   TodoItem,
   TogetherRoom,
   UserRole,
@@ -72,6 +74,7 @@ interface CuteWidgetsGridProps {
   togetherRoom: TogetherRoom;
   cycleHealth: CycleHealthData;
   sharedPet?: SharedPetState;
+  sleepLogs?: SleepSessionRecord[];
   liteMode?: boolean;
   onOpenStats: () => void;
   onOpenTogether: () => void;
@@ -79,6 +82,7 @@ interface CuteWidgetsGridProps {
   onOpenLove: () => void;
   onOpenHealth: (tab?: 'overview' | 'log') => void;
   onOpenPet: () => void;
+  onOpenSleep: () => void;
 }
 
 const MOODS = ['😊 Vui', '🔥 Cháy', '🥺 Mệt', '😴 Buồn ngủ', '🥰 Nhớ anh'];
@@ -126,6 +130,7 @@ export const CuteWidgetsGrid = memo(function CuteWidgetsGrid({
   togetherRoom,
   cycleHealth,
   sharedPet,
+  sleepLogs = [],
   liteMode = false,
   onOpenStats,
   onOpenTogether,
@@ -133,7 +138,9 @@ export const CuteWidgetsGrid = memo(function CuteWidgetsGrid({
   onOpenLove,
   onOpenHealth,
   onOpenPet,
+  onOpenSleep,
 }: CuteWidgetsGridProps) {
+  const latestSleep = sleepLogs.find((s) => s.role === 'nhi') || sleepLogs[0] || null;
   const pet = sharedPet || createDefaultSharedPet();
   const petStats = computeEffectivePetStats(pet);
   const petLv = getPetLevelInfo(pet.xp, pet.adoptedAt);
@@ -825,6 +832,39 @@ export const CuteWidgetsGrid = memo(function CuteWidgetsGrid({
           >
             <PawPrint className="w-3.5 h-3.5" />
             Chăm bé ngay
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* WIDGET 10: GIẤC NGỦ (TRỢ NĂNG) & WIDGET SAMSUNG */}
+        <div className="cute-card p-4 sm:p-5 md:col-span-2 lg:col-span-3 min-w-0 overflow-hidden bg-gradient-to-r from-indigo-50 via-white to-purple-50/75 border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-500 text-white flex items-center justify-center shadow-sm shrink-0">
+              <Moon className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-display font-bold text-sm sm:text-base text-indigo-950">
+                  Giấc ngủ &amp; Widget Màn hình chính Samsung
+                </span>
+                {latestSleep && (
+                  <span className="text-[11px] font-bold bg-indigo-100 text-indigo-800 px-2.5 py-0.5 rounded-full">
+                    Đêm qua: {Math.floor(latestSleep.durationMinutes / 60)}g {latestSleep.durationMinutes % 60}p
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-indigo-700/85 mt-0.5">
+                Kết nối Trợ năng Android tự đo giờ ngủ/dậy &amp; ghim 3 Widget siêu nhẹ ra màn hình chính Samsung!
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSleep}
+            className="cute-btn inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer shrink-0"
+          >
+            <Moon className="w-3.5 h-3.5" />
+            Mở Giấc ngủ &amp; Widget
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>

@@ -1,18 +1,18 @@
 /**
  * ============================================================================
- *  PHÚC & NHI STUDY HUB (v1.5.0) — GOOGLE SHEETS APPS SCRIPT REAL-TIME BACKEND
+ *  PHÚC & NHI STUDY HUB (v2.0.0) — GOOGLE SHEETS APPS SCRIPT REAL-TIME BACKEND
  * ============================================================================
  *  Hướng dẫn cài đặt / cập nhật (60 giây):
  *  1. Mở Google Sheet → Tiện ích mở rộng (Extensions) → Apps Script.
  *  2. Xóa hết code mặc định, dán toàn bộ file này vào Code.gs → Lưu (Ctrl+S).
  *  3. Chọn hàm `setupDatabase` ở thanh trên → bấm Chạy (Run) → cấp quyền 1 lần
- *     (tạo 12 tab dữ liệu + cấp quyền GmailApp chống thư rác + đồng bộ Thú cưng chung!).
+ *     (tạo 12 tab dữ liệu + GmailApp chống thư rác + đồng bộ Thú cưng, Tâm trạng & Giấc ngủ!).
  *  4. Bấm Triển khai (Deploy) → Quản lý tùy chọn triển khai → chọn bản AKfycbwN-...
  *     → Chỉnh sửa → Phiên bản mới (New version) → Triển khai (giữ nguyên URL /exec!).
- *  5. Copy URL `/exec` dán vào web (v1.5.0 đã gắn sẵn URL mặc định cho mọi thiết bị!).
+ *  5. Copy URL `/exec` dán vào web (v2.0.0 đã gắn sẵn URL mặc định cho mọi thiết bị!).
  */
 
-const SCRIPT_VERSION = '1.5.0';
+const SCRIPT_VERSION = '2.0.0';
 const APP_LIVE_URL = 'https://tonykosuy.github.io/yen-nhi-study-hub/';
 const SPREADSHEET_ID = '';
 const ROOM_KEY = '';
@@ -1049,6 +1049,8 @@ function readSelectedChannels(ss, metaMap, channels) {
     if (metaMap.locations) res.locations = safeJsonParse(metaMap.locations.value, {});
     if (metaMap.togetherRoom) res.togetherRoom = safeJsonParse(metaMap.togetherRoom.value, undefined);
     if (metaMap.sharedPet) res.sharedPet = safeJsonParse(metaMap.sharedPet.value, undefined);
+    if (metaMap.moodJournal) res.moodJournal = safeJsonParse(metaMap.moodJournal.value, []);
+    if (metaMap.sleepLogs) res.sleepLogs = safeJsonParse(metaMap.sleepLogs.value, []);
     if (metaMap.deletedIds) res.deletedIds = safeJsonParse(metaMap.deletedIds.value, {});
   }
   if (want.chat) res.chatMessages = readChat(ss, photosMap);
@@ -1154,6 +1156,15 @@ function mergeSharedPetServer(existing, incoming) {
     ['pastel_room', 'sakura_park'].concat(existing.unlockedScenes || []),
     incoming.unlockedScenes || []
   );
+  const unlockedActivities = uniqueStrings(
+    existing.unlockedActivities || [],
+    incoming.unlockedActivities || []
+  );
+  const claimedUnlockQuestIds = uniqueStrings(
+    existing.claimedUnlockQuestIds || [],
+    incoming.claimedUnlockQuestIds || []
+  );
+  const foodInventory = Object.assign({}, older.foodInventory || {}, newer.foodInventory || {});
 
   const logMap = {};
   (existing.recentLogs || []).concat(incoming.recentLogs || []).forEach(function (item) {
@@ -1213,10 +1224,35 @@ function mergeSharedPetServer(existing, incoming) {
     ),
     unlockedAccessories: unlockedAccessories,
     unlockedScenes: unlockedScenes,
+    unlockedActivities: unlockedActivities,
+    claimedUnlockQuestIds: claimedUnlockQuestIds,
+    foodInventory: foodInventory,
     cooldowns: cooldowns,
     daily: daily,
     recentLogs: recentLogs,
   });
+}
+
+function mergeArrayByIdServer(existingArr, incomingArr, sortKey, maxLen) {
+  const map = {};
+  (existingArr || []).concat(incomingArr || []).forEach(function (item) {
+    if (item && item.id) {
+      const prev = map[item.id];
+      if (!prev || String(item.updatedAt || item.timestamp || '') >= String(prev.updatedAt || prev.timestamp || '')) {
+        map[item.id] = item;
+      }
+    }
+  });
+  return Object.keys(map)
+    .map(function (k) {
+      return map[k];
+    })
+    .sort(function (a, b) {
+      return String(b[sortKey] || b.updatedAt || b.timestamp || '').localeCompare(
+        String(a[sortKey] || a.updatedAt || a.timestamp || '')
+      );
+    })
+    .slice(0, maxLen);
 }
 
 /* ==================== UPSERT ROW HELPERS ==================== */
@@ -1711,6 +1747,16 @@ function applyOpsBatch(ss, metaMap, state, ops) {
           const mergedPet = mergeSharedPetServer(curPet, p.sharedPet);
           setMetaKey(ss, metaMap, 'sharedPet', mergedPet, mergedPet.updatedAt || now);
         }
+        if (Array.isArray(p.moodJournal)) {
+          const curMood = metaMap.moodJournal ? safeJsonParse(metaMap.moodJournal.value, []) : [];
+          const mergedMood = mergeArrayByIdServer(curMood, p.moodJournal, 'timestamp', 40);
+          setMetaKey(ss, metaMap, 'moodJournal', mergedMood, now);
+        }
+        if (Array.isArray(p.sleepLogs)) {
+          const curSleep = metaMap.sleepLogs ? safeJsonParse(metaMap.sleepLogs.value, []) : [];
+          const mergedSleep = mergeArrayByIdServer(curSleep, p.sleepLogs, 'wakeTimeIso', 30);
+          setMetaKey(ss, metaMap, 'sleepLogs', mergedSleep, now);
+        }
         if (p.cycleSettings) {
           const curCs = metaMap.cycleSettings ? safeJsonParse(metaMap.cycleSettings.value, {}) : {};
           if ((p.cycleSettings.updatedAt || now) >= (curCs.updatedAt || '')) {
@@ -1882,6 +1928,8 @@ function mergeAndPersistFull(ss, metaMap, state, incoming) {
       locations: incoming.locations,
       togetherRoom: incoming.togetherRoom,
       sharedPet: incoming.sharedPet || (incoming.coupleMeta && incoming.coupleMeta.sharedPet),
+      moodJournal: incoming.moodJournal || (incoming.coupleMeta && incoming.coupleMeta.moodJournal),
+      sleepLogs: incoming.sleepLogs || (incoming.coupleMeta && incoming.coupleMeta.sleepLogs),
       cycleSettings: incoming.cycleHealth && incoming.cycleHealth.settings,
     },
   };
@@ -2544,6 +2592,33 @@ function buildDigestEmail(ss, metaMap, slot, recipientEmail) {
     petTextLine = 'Thú cưng chung ' + sharedPet.name + ' (Lv.' + petLv + '): No ' + hunger + '% | Vui ' + happy + '%';
   }
 
+  // Sleep & latest open-ended mood summary
+  const sleepArr = metaMap.sleepLogs ? safeJsonParse(metaMap.sleepLogs.value, []) : coupleMeta.sleepLogs || [];
+  const latestSleep = (sleepArr || []).filter(function (s) {
+    return s && s.role === 'nhi';
+  })[0] || (sleepArr || [])[0];
+  let sleepHtml = '';
+  let sleepTextLine = '';
+  if (latestSleep && latestSleep.durationMinutes) {
+    const durM = Math.max(0, Math.round(Number(latestSleep.durationMinutes)));
+    const durStr = Math.floor(durM / 60) + 'g ' + (durM % 60) + 'p';
+    sleepHtml =
+      '<div style="font-size:12.5px;color:#312e81;margin-top:4px;">' +
+      '<strong>Giấc ngủ đêm qua:</strong> ' + durStr + ' (' + (latestSleep.source === 'accessibility' ? 'Trợ năng tự đo' : 'Ghi tay') + ')' +
+      '</div>';
+    sleepTextLine = 'Giấc ngủ đêm qua: ' + durStr;
+  }
+
+  const moodArr = metaMap.moodJournal ? safeJsonParse(metaMap.moodJournal.value, []) : coupleMeta.moodJournal || [];
+  const latestMood = (moodArr || [])[0];
+  let moodEntryHtml = '';
+  if (latestMood && latestMood.answer) {
+    moodEntryHtml =
+      '<div style="background:#fdf2f8;border:1px solid #fbcfe8;border-radius:10px;padding:9px 12px;margin-top:8px;font-size:12.5px;color:#831843;">' +
+      '<strong>Tâm trạng mới nhất (' + escapeHtml(latestMood.moodLabel || '') + '):</strong> “' + escapeHtml(latestMood.answer) + '”' +
+      '</div>';
+  }
+
   const htmlBody =
     '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/></head>' +
     '<body style="margin:0;padding:16px;background:#fffafd;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Arial,sans-serif;color:#1f2937;line-height:1.55;">' +
@@ -2579,6 +2654,7 @@ function buildDigestEmail(ss, metaMap, slot, recipientEmail) {
     (nextCd ? '<br/>Sắp tới: <strong>' + escapeHtml(nextCd.title) + '</strong> (còn ' + nextCd.left + ' ngày)' : '') +
     '</div>' +
     checkInHtml +
+    moodEntryHtml +
     chatHtml +
     petHtml +
     '</div>' +
@@ -2586,6 +2662,7 @@ function buildDigestEmail(ss, metaMap, slot, recipientEmail) {
     '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:16px;">' +
     '<h3 style="margin:0 0 8px;font-size:15px;color:#0f172a;">Chu kỳ và sức khỏe</h3>' +
     healthHtml +
+    sleepHtml +
     '</div>' +
     // Gentle plain text link instead of gradient button
     '<p style="margin:0 0 14px;font-size:13.5px;color:#374151;">' +
@@ -2617,6 +2694,7 @@ function buildDigestEmail(ss, metaMap, slot, recipientEmail) {
     'Chu kỳ và sức khỏe:',
     '- Nước: ' + formatLitersForEmail(waterMl) + ' / ' + formatLitersForEmail(waterGoalMl) + ' L',
     '- ' + cleanCycleText,
+    sleepTextLine ? '- ' + sleepTextLine : '',
     '',
     'Mở góc học tập của Phúc và Nhi: ' + APP_LIVE_URL,
     'Nhắn cho nhau biết hôm nay thấy thế nào nhé. Các ghi chú riêng tư luôn được giữ kín trong app.',

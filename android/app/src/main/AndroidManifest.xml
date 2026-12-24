@@ -24,6 +24,57 @@
 
         </activity>
 
+        <!-- Privacy-safe Accessibility Service for automatic sleep/wake timing -->
+        <service
+            android:name=".SleepAccessibilityService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/sleep_accessibility_config" />
+        </service>
+
+        <!-- 3 Zero-Lag Native Samsung Home-Screen Widgets -->
+        <receiver
+            android:name=".PetWidgetProvider"
+            android:exported="true"
+            android:label="Thú cưng chung — Phúc &amp; Nhi">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pet_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CoupleMoodWidgetProvider"
+            android:exported="true"
+            android:label="Tâm trạng &amp; Ngày yêu">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_couple_mood_info" />
+        </receiver>
+
+        <receiver
+            android:name=".SleepWidgetProvider"
+            android:exported="true"
+            android:label="Giấc ngủ &amp; Nước uống">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sleep_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -36,7 +87,6 @@
     </application>
 
     <!-- Permissions -->
-
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

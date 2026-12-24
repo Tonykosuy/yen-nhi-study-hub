@@ -4,4 +4,8 @@
     <string name="title_activity_main">Góc Học Yến Nhi</string>
     <string name="package_name">com.phucnhi.studyhub</string>
     <string name="custom_url_scheme">com.phucnhi.studyhub</string>
+    <string name="sleep_accessibility_desc">Chỉ theo dõi thời điểm tắt và mở màn hình để ước tính giờ ngủ và giờ dậy của em bé. Ứng dụng tuyệt đối KHÔNG đọc nội dung màn hình, mật khẩu hay tin nhắn.</string>
+    <string name="widget_pet_desc">Theo dõi bé thú cưng chung (cấp độ, độ no, hạnh phúc) ngay trên màn hình chính Samsung.</string>
+    <string name="widget_couple_desc">Đếm ngày yêu 16/11/2026 và xem tâm trạng mới nhất của Nhi &amp; Phúc.</string>
+    <string name="widget_sleep_desc">Xem thời gian ngủ đêm qua và lượng nước uống hôm nay siêu nhẹ.</string>
 </resources>

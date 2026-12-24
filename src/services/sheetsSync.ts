@@ -485,6 +485,22 @@ export function coalesceOps(ops: SyncOp[]): SyncOp[] {
                 cur.sharedPet as AppData['sharedPet']
               )
             : undefined;
+        const mergeById = <T extends { id?: string; timestamp?: string; updatedAt?: string }>(
+          a: unknown,
+          b: unknown,
+          maxLen: number
+        ): T[] | undefined => {
+          if (!Array.isArray(a) && !Array.isArray(b)) return undefined;
+          const map = new Map<string, T>();
+          for (const item of [...((Array.isArray(a) ? a : []) as T[]), ...((Array.isArray(b) ? b : []) as T[])]) {
+            if (item && item.id) map.set(item.id, item);
+          }
+          return Array.from(map.values())
+            .sort((x, y) => (y.timestamp || y.updatedAt || '').localeCompare(x.timestamp || x.updatedAt || ''))
+            .slice(0, maxLen);
+        };
+        const mergedMood = mergeById(prev.moodJournal, cur.moodJournal, 40);
+        const mergedSleep = mergeById(prev.sleepLogs, cur.sleepLogs, 30);
         result[existingIdx] = {
           ...op,
           payload: {
@@ -493,6 +509,8 @@ export function coalesceOps(ops: SyncOp[]): SyncOp[] {
             ...(mergedLocs ? { locations: mergedLocs } : {}),
             ...(mergedStatuses ? { partnerStatuses: mergedStatuses } : {}),
             ...(mergedPet ? { sharedPet: mergedPet } : {}),
+            ...(mergedMood ? { moodJournal: mergedMood } : {}),
+            ...(mergedSleep ? { sleepLogs: mergedSleep } : {}),
           },
         };
       } else {

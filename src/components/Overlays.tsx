@@ -15,7 +15,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { pickRandomCheckInQuestion } from '../data/checkInQuestions';
+import { MOOD_CHECKIN_OPTIONS, pickRandomCheckInQuestion } from '../data/checkInQuestions';
 import { assetUrl, LOVE_NOTES, pickRandom, STICKERS } from '../data/memories';
 import { compressImageSmart, compressVideoFrame } from '../utils/imageCompress';
 import { BREAK_DURATION_SEC } from '../hooks/useWellnessTimers';
@@ -29,6 +29,9 @@ export function formatMMSS(totalSec: number): string {
 /* ==================== 1. FLEXIBLE CHECK-IN GATE (QUESTION OR PHOTO) ==================== */
 interface CheckInSubmitPayload {
   mode: 'photo' | 'question';
+  moodId: string;
+  moodEmoji: string;
+  moodLabel: string;
   photoDataUrl?: string;
   question?: string;
   caption: string;
@@ -49,6 +52,7 @@ export function StudyCheckInGate({
   isModal = false,
 }: StudyCheckInGateProps) {
   const [mode, setMode] = useState<'question' | 'photo'>('question');
+  const [selectedMood, setSelectedMood] = useState(MOOD_CHECKIN_OPTIONS[0]);
   const [currentQ, setCurrentQ] = useState(() => pickRandomCheckInQuestion());
   const [answerText, setAnswerText] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -131,11 +135,14 @@ export function StudyCheckInGate({
     if (mode === 'question') {
       const trimmed = answerText.trim();
       if (!trimmed) {
-        setError('Em bé chọn 1 gợi ý nhanh hoặc gõ vài chữ trả lời nhé! 💖');
+        setError('Em bé tự viết vài chữ trả lời thật lòng nhé (không có đáp án sẵn đâu nè)! 💖');
         return;
       }
       onSubmit({
         mode: 'question',
+        moodId: selectedMood.id,
+        moodEmoji: selectedMood.emoji,
+        moodLabel: selectedMood.label,
         question: currentQ.question,
         caption: trimmed,
         subject: subject.trim() || undefined,
@@ -150,6 +157,9 @@ export function StudyCheckInGate({
     }
     onSubmit({
       mode: 'photo',
+      moodId: selectedMood.id,
+      moodEmoji: selectedMood.emoji,
+      moodLabel: selectedMood.label,
       photoDataUrl: photoUrl,
       caption,
       subject: subject.trim() || undefined,
@@ -161,11 +171,10 @@ export function StudyCheckInGate({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
       style={{
         background:
-          'linear-gradient(145deg, rgba(255,232,240,0.97) 0%, rgba(244,234,255,0.97) 50%, rgba(255,244,230,0.97) 100%)',
-        backdropFilter: 'blur(10px)',
+          'linear-gradient(145deg, rgba(255,236,242,0.98) 0%, rgba(246,238,255,0.98) 50%, rgba(255,246,235,0.98) 100%)',
       }}
     >
       <div className="bg-white/95 border-2 border-pink-200 rounded-[2rem] shadow-2xl shadow-pink-300/40 max-w-lg w-full p-5 sm:p-7 space-y-4 relative animate-pop-in my-auto">
@@ -235,10 +244,37 @@ export function StudyCheckInGate({
           </button>
         </div>
 
-        {/* QUESTION MODE */}
+        {/* STEP 1: MOOD PICKER (always visible) */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-bold text-rose-800">
+            1. Tâm trạng lúc này của em bé:
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {MOOD_CHECKIN_OPTIONS.map((m) => {
+              const active = selectedMood.id === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setSelectedMood(m)}
+                  className={`cute-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl border text-[10px] font-bold cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-rose-500 border-rose-500 text-white shadow-sm'
+                      : `${m.tone} hover:opacity-90`
+                  }`}
+                >
+                  <span className="text-base leading-none">{m.emoji}</span>
+                  <span className="mt-0.5 truncate max-w-full">{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* QUESTION MODE (OPEN-ENDED — NO PRESET ANSWERS) */}
         {mode === 'question' ? (
           <div className="space-y-3">
-            <div className="rounded-3xl bg-gradient-to-br from-violet-50 via-pink-50/70 to-amber-50/60 border-2 border-pink-200 p-4 space-y-3">
+            <div className="rounded-3xl bg-gradient-to-br from-violet-50 via-pink-50/70 to-amber-50/60 border-2 border-pink-200 p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 bg-white border border-pink-200 text-rose-700 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
                   {currentQ.emoji} {currentQ.category}
@@ -255,52 +291,25 @@ export function StudyCheckInGate({
               <p className="font-display font-bold text-base sm:text-lg text-rose-950 leading-snug">
                 {currentQ.question}
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                {currentQ.quickAnswers.map((chip) => {
-                  const active = answerText === chip;
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => {
-                        setAnswerText(chip);
-                        setError(null);
-                      }}
-                      className={`cute-btn text-xs font-semibold px-3 py-1.5 rounded-full border cursor-pointer transition-all ${
-                        active
-                          ? 'bg-rose-500 text-white border-rose-500 shadow-sm'
-                          : 'bg-white hover:bg-pink-50 text-rose-800 border-pink-200'
-                      }`}
-                    >
-                      {chip}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid sm:grid-cols-[1.4fr_0.9fr] gap-2">
-              <input
-                type="text"
+              <textarea
+                rows={3}
                 value={answerText}
                 onChange={(e) => {
                   setAnswerText(e.target.value);
                   setError(null);
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && canSubmit) handleConfirm();
-                }}
-                placeholder="Câu trả lời của em..."
-                className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
-              />
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Môn sắp ôn..."
-                className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+                placeholder="Nhi tự viết vài chữ thật lòng của em nhé..."
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-white border-2 border-pink-100 focus:border-pink-400 focus:outline-none text-sm text-rose-900 resize-none"
               />
             </div>
+
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Môn sắp ôn hôm nay (tùy chọn)..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+            />
           </div>
         ) : (
           /* PHOTO MODE */
@@ -445,6 +454,136 @@ export function StudyCheckInGate({
             </button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 1B. PER-SESSION MOOD ENTRY MODAL (NO PRESET ANSWERS) ==================== */
+interface MoodEntryModalProps {
+  open: boolean;
+  onSubmit: (payload: {
+    moodId: string;
+    moodEmoji: string;
+    moodLabel: string;
+    question: string;
+    answer: string;
+  }) => void;
+  onDismiss: () => void;
+}
+
+export function MoodEntryModal({ open, onSubmit, onDismiss }: MoodEntryModalProps) {
+  const [selectedMood, setSelectedMood] = useState(MOOD_CHECKIN_OPTIONS[0]);
+  const [currentQ, setCurrentQ] = useState(() => pickRandomCheckInQuestion());
+  const [answer, setAnswer] = useState('');
+
+  if (!open) return null;
+
+  const canSend = answer.trim().length > 0;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-rose-950/45 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div className="bg-white border-2 border-pink-200 rounded-[2rem] shadow-2xl max-w-md w-full p-5 sm:p-6 space-y-4 animate-pop-in relative my-auto">
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="absolute top-4 right-4 w-8 h-8 rounded-full hover:bg-pink-50 text-rose-400 flex items-center justify-center cursor-pointer"
+          title="Để sau"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        <div className="text-center space-y-1">
+          <div className="inline-flex items-center gap-1 bg-pink-100 text-pink-700 text-[10.5px] font-bold px-3 py-0.5 rounded-full">
+            <Sparkles className="w-3 h-3" />
+            Tâm trạng lúc mở app • Mở khóa bánh dâu &amp; chải lông
+          </div>
+          <h3 className="font-display text-xl font-bold text-rose-900">
+            Em bé đang thấy thế nào nè?
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1.5">
+          {MOOD_CHECKIN_OPTIONS.map((m) => {
+            const active = selectedMood.id === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setSelectedMood(m)}
+                className={`cute-btn flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl border text-[10px] font-bold cursor-pointer ${
+                  active
+                    ? 'bg-rose-500 border-rose-500 text-white shadow-sm'
+                    : `${m.tone} hover:opacity-90`
+                }`}
+              >
+                <span className="text-base leading-none">{m.emoji}</span>
+                <span className="mt-0.5 truncate max-w-full">{m.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="rounded-2xl bg-violet-50/70 border border-violet-200 p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-violet-700">
+              {currentQ.emoji} {currentQ.category}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentQ((prev) => pickRandomCheckInQuestion(prev.id));
+                setAnswer('');
+              }}
+              className="inline-flex items-center gap-1 text-[10.5px] font-bold text-violet-600 hover:underline cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              Câu khác
+            </button>
+          </div>
+          <p className="font-display font-bold text-sm text-rose-950 leading-snug">
+            {currentQ.question}
+          </p>
+          <textarea
+            rows={3}
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            placeholder="Nhi tự viết vài chữ thật lòng của em nhé..."
+            className="w-full px-3 py-2 rounded-xl bg-white border-2 border-pink-100 focus:border-pink-400 focus:outline-none text-xs text-rose-900 resize-none"
+          />
+        </div>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="cute-btn px-4 py-2.5 rounded-2xl bg-rose-50 text-rose-600 text-xs font-bold cursor-pointer"
+          >
+            Để sau
+          </button>
+          <button
+            type="button"
+            disabled={!canSend}
+            onClick={() => {
+              if (!canSend) return;
+              onSubmit({
+                moodId: selectedMood.id,
+                moodEmoji: selectedMood.emoji,
+                moodLabel: selectedMood.label,
+                question: currentQ.question,
+                answer: answer.trim(),
+              });
+            }}
+            className={`cute-btn flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl font-display font-bold text-sm ${
+              canSend
+                ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-md cursor-pointer'
+                : 'bg-pink-100 text-pink-300 cursor-not-allowed'
+            }`}
+          >
+            <Send className="w-4 h-4" />
+            Gửi tâm trạng 💖
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -239,6 +239,31 @@ export interface BucketItem {
   updatedAt?: string;
 }
 
+export interface MoodJournalEntry {
+  id: string;
+  role: UserRole;
+  moodId: string;
+  moodEmoji: string;
+  moodLabel: string;
+  question: string;
+  answer: string;
+  date: string; // YYYY-MM-DD
+  timestamp: string;
+}
+
+export interface SleepSessionRecord {
+  id: string;
+  date: string; // YYYY-MM-DD (wake date)
+  role: UserRole;
+  sleepStartIso: string;
+  wakeTimeIso: string;
+  durationMinutes: number;
+  quality: 'great' | 'good' | 'short' | 'late';
+  source: 'accessibility' | 'manual';
+  note?: string;
+  updatedAt: string;
+}
+
 export interface CoupleMeta {
   anniversaryDate: string; // YYYY-MM-DD
   dailyGoalMinutes: number;
@@ -246,6 +271,8 @@ export interface CoupleMeta {
   photoReminderHours?: number;
   countdowns: CountdownItem[];
   sharedPet?: SharedPetState;
+  moodJournal?: MoodJournalEntry[];
+  sleepLogs?: SleepSessionRecord[];
   updatedAt?: string;
 }
 
@@ -346,6 +373,9 @@ export interface SharedPetState {
   cooldowns: Record<string, string>;
   daily: PetDailyProgress;
   recentLogs: PetActivityLog[];
+  foodInventory?: Record<string, number>;
+  unlockedActivities?: string[];
+  claimedUnlockQuestIds?: string[];
   updatedAt: string;
 }
 
@@ -498,6 +528,8 @@ export interface AppData {
   coupleMeta: CoupleMeta;
   cycleHealth: CycleHealthData;
   sharedPet?: SharedPetState;
+  moodJournal?: MoodJournalEntry[];
+  sleepLogs?: SleepSessionRecord[];
   deletedIds?: Record<string, string>;
 }
 
@@ -602,5 +634,6 @@ export type AppView =
   | 'chat'
   | 'love'
   | 'health'
-  | 'pet';
+  | 'pet'
+  | 'sleep';
 export type WorkspaceTab = 'lessons' | 'mindmap' | 'flashcards' | 'quiz';

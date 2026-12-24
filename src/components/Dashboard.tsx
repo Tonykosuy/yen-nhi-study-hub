@@ -42,6 +42,7 @@ interface DashboardProps {
   onOpenLove: () => void;
   onOpenHealth: (tab?: 'overview' | 'log') => void;
   onOpenPet: () => void;
+  onOpenSleep: () => void;
   onOpenCheckInModal: () => void;
   liteMode?: boolean;
   pomoMode: 'focus' | 'break';
@@ -99,6 +100,7 @@ export const Dashboard = memo(function Dashboard({
   onOpenLove,
   onOpenHealth,
   onOpenPet,
+  onOpenSleep,
   onOpenCheckInModal,
   liteMode = false,
   pomoMode,
@@ -376,6 +378,7 @@ export const Dashboard = memo(function Dashboard({
         togetherRoom={data.togetherRoom}
         cycleHealth={data.cycleHealth}
         sharedPet={data.sharedPet || data.coupleMeta.sharedPet}
+        sleepLogs={data.sleepLogs || data.coupleMeta.sleepLogs || []}
         liteMode={liteMode}
         onOpenStats={onOpenStats}
         onOpenTogether={onOpenTogether}
@@ -383,6 +386,7 @@ export const Dashboard = memo(function Dashboard({
         onOpenLove={onOpenLove}
         onOpenHealth={onOpenHealth}
         onOpenPet={onOpenPet}
+        onOpenSleep={onOpenSleep}
       />
 
       {/* Study Library */}

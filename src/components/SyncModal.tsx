@@ -335,7 +335,7 @@ export function SyncModal({
               { id: 'live', label: 'Google Sheets Live', icon: Cloud },
               { id: 'email', label: 'Email 10h & 20h', icon: Mail },
               { id: 'invite', label: 'Mời 2 máy (QR)', icon: QrCode },
-              { id: 'script', label: 'Code.gs v1.5', icon: ShieldCheck },
+              { id: 'script', label: 'Code.gs v2.0', icon: ShieldCheck },
               { id: 'backup', label: 'Sao lưu', icon: Download },
             ] as { id: TabKey; label: string; icon: typeof Cloud }[]
           ).map((t) => {
@@ -507,7 +507,7 @@ export function SyncModal({
             <div className="space-y-4">
               {emailWarning && (
                 <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-4 text-xs text-amber-900 space-y-2">
-                  <div className="font-bold">⚠️ Cần cập nhật Code.gs lên v1.5.0 (Thú cưng chung + Email GmailApp chống Spam):</div>
+                  <div className="font-bold">⚠️ Cần cập nhật Code.gs lên v2.0.0 (Giấc ngủ + Tâm trạng + Thú cưng + GmailApp):</div>
                   <p>{emailWarning}</p>
                   <button
                     type="button"
@@ -515,7 +515,7 @@ export function SyncModal({
                     className="cute-btn inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold px-3.5 py-1.5 rounded-xl cursor-pointer"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    Mở tab Copy Code.gs v1.5.0
+                    Mở tab Copy Code.gs v2.0.0
                   </button>
                 </div>
               )}
@@ -723,19 +723,19 @@ export function SyncModal({
             </div>
           )}
 
-          {/* TAB 4: APPS SCRIPT v1.5.0 CODE */}
+          {/* TAB 4: APPS SCRIPT v2.0.0 CODE */}
           {tab === 'script' && (
             <div className="space-y-4">
               <div className="rounded-2xl bg-violet-50/70 border border-violet-200 p-4 space-y-2 text-xs text-rose-950 leading-relaxed">
                 <h3 className="font-display font-bold text-sm text-violet-900">
-                  🚀 Cập nhật Code.gs v1.5.0 (Thú cưng chung + Email GmailApp chống Spam)
+                  🚀 Cập nhật Code.gs v2.0.0 (Giấc ngủ + Tâm trạng + Thú cưng + Email GmailApp)
                 </h3>
                 <ol className="list-decimal list-inside space-y-1.5">
                   <li>
                     Mở Google Sheet <strong>Phúc Nhi</strong> → <strong>Tiện ích mở rộng → Apps Script</strong>.
                   </li>
                   <li>
-                    Bấm <strong>Copy Code.gs v1.5.0</strong> bên dưới → dán thay thế toàn bộ nội dung cũ → <strong>Lưu (Ctrl+S)</strong>.
+                    Bấm <strong>Copy Code.gs v2.0.0</strong> bên dưới → dán thay thế toàn bộ nội dung cũ → <strong>Lưu (Ctrl+S)</strong>.
                   </li>
                   <li>
                     Chọn hàm <code>setupDatabase</code> → bấm <strong>Chạy (Run)</strong> → cấp thêm quyền <strong>GmailApp (chống thư rác) &amp; Triggers</strong> 1 lần (giữ lịch gửi mail <strong>10:00 sáng &amp; 20:00 tối</strong>!).
@@ -758,14 +758,14 @@ export function SyncModal({
                   className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {copiedKey === 'script' ? <Check className="w-4 h-4" /> : <ClipboardCopy className="w-4 h-4" />}
-                  {copiedKey === 'script' ? 'Đã copy Code.gs v1.5.0!' : 'Copy Code.gs v1.5.0'}
+                  {copiedKey === 'script' ? 'Đã copy Code.gs v2.0.0!' : 'Copy Code.gs v2.0.0'}
                 </button>
               </div>
 
               <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-900 text-emerald-100 text-[10px] p-3.5 font-mono leading-relaxed">
                 {scriptCode
-                  ? `${scriptCode.slice(0, 3200)}\n\n// ... (bấm "Copy Code.gs v1.5.0" để lấy đầy đủ 100% file!)`
-                  : '// Đang tải mã nguồn Code.gs v1.5.0...'}
+                  ? `${scriptCode.slice(0, 3200)}\n\n// ... (bấm "Copy Code.gs v2.0.0" để lấy đầy đủ 100% file!)`
+                  : '// Đang tải mã nguồn Code.gs v2.0.0...'}
               </pre>
             </div>
           )}

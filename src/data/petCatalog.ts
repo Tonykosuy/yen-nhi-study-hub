@@ -29,6 +29,8 @@ export interface PetStageMeta {
   scale: number;
 }
 
+export type PetActivityRarity = 'basic' | 'special' | 'legendary';
+
 export interface PetActivityDef {
   id: string;
   category: PetActivityCategory;
@@ -37,10 +39,29 @@ export interface PetActivityDef {
   shortDesc: string;
   cooldownSec: number;
   animType: PetAnimType;
+  rarity: PetActivityRarity;
+  requiresPantry?: boolean;
+  pantryBuyCost?: number;
+  unlockQuestId?: string;
   effects: Partial<PetStats>;
   xp: number;
   coins: number;
   reactionTemplate: string;
+}
+
+export interface PetUnlockQuestDef {
+  id: string;
+  title: string;
+  emoji: string;
+  description: string;
+  metric: 'mood' | 'study' | 'water' | 'sleep' | 'coop';
+  target: number;
+  unitLabel: string;
+  unlockActivityIds: string[];
+  foodRewards: Record<string, number>;
+  xpReward: number;
+  coinReward: number;
+  lovePointsReward: number;
 }
 
 export interface PetQuestDef {
@@ -52,6 +73,7 @@ export interface PetQuestDef {
   xpReward: number;
   coinReward: number;
   lovePointsReward: number;
+  foodRewards?: Record<string, number>;
   metric: 'feed' | 'care' | 'study' | 'outdoor' | 'total' | 'coop';
 }
 
@@ -73,6 +95,90 @@ export interface PetSceneDef {
   skyBottom: string;
   groundColor: string;
 }
+
+export const STARTER_UNLOCKED_ACTIVITIES: string[] = [
+  'drink_milk',
+  'brush_teeth',
+  'pet_head',
+  'warm_hug',
+  'tell_story',
+  'do_homework',
+  'tuck_sleep',
+  'lofi_relax',
+];
+
+export const PET_UNLOCK_QUESTS: PetUnlockQuestDef[] = [
+  {
+    id: 'uq_mood',
+    title: 'Chia sẻ tâm trạng thật hôm nay',
+    emoji: '💌',
+    description: 'Chọn tâm trạng & tự viết câu trả lời cho câu hỏi hôm nay để mở khóa bánh dâu tây & chải lông!',
+    metric: 'mood',
+    target: 1,
+    unitLabel: 'lần tâm trạng',
+    unlockActivityIds: ['brush_fur', 'take_photo', 'eat_cake'],
+    foodRewards: { eat_cake: 2 },
+    xpReward: 30,
+    coinReward: 20,
+    lovePointsReward: 6,
+  },
+  {
+    id: 'uq_study',
+    title: 'Chăm chỉ học bài cùng nhau',
+    emoji: '📚',
+    description: 'Học ≥ 10 phút hoặc làm trắc nghiệm / hoàn thành 1 bài học để mở khóa đưa bé đi học & cơm bento!',
+    metric: 'study',
+    target: 1,
+    unitLabel: 'hoạt động học',
+    unlockActivityIds: ['go_school', 'read_book', 'music_art', 'eat_bento'],
+    foodRewards: { eat_bento: 2 },
+    xpReward: 40,
+    coinReward: 25,
+    lovePointsReward: 8,
+  },
+  {
+    id: 'uq_water',
+    title: 'Uống đủ nước giữ da xinh',
+    emoji: '💧',
+    description: 'Uống tối thiểu 3 ly nước (750 ml) hôm nay để mở khóa tắm bọt xà phòng & trà sữa trân châu!',
+    metric: 'water',
+    target: 750,
+    unitLabel: 'ml nước',
+    unlockActivityIds: ['bubble_bath', 'health_check', 'drink_tea'],
+    foodRewards: { drink_tea: 2 },
+    xpReward: 35,
+    coinReward: 25,
+    lovePointsReward: 6,
+  },
+  {
+    id: 'uq_sleep',
+    title: 'Theo dõi giấc ngủ đêm qua',
+    emoji: '🌙',
+    description: 'Ghi nhận hoặc đồng bộ giấc ngủ qua Trợ năng Android để mở khóa đi dạo công viên & dã ngoại!',
+    metric: 'sleep',
+    target: 1,
+    unitLabel: 'lần ghi ngủ',
+    unlockActivityIds: ['park_walk', 'grass_picnic', 'play_ball'],
+    foodRewards: { eat_bento: 2 },
+    xpReward: 40,
+    coinReward: 25,
+    lovePointsReward: 8,
+  },
+  {
+    id: 'uq_coop',
+    title: 'Phúc & Nhi cùng vào gắn kết',
+    emoji: '💞',
+    description: 'Cả hai đứa đều vào chăm bé hoặc nhắn tin hôm nay để mở khóa ngắm sao, siêu thị & hộp quà tình yêu!',
+    metric: 'coop',
+    target: 2,
+    unitLabel: 'người tham gia',
+    unlockActivityIds: ['stargazing', 'toy_shopping', 'couple_gift'],
+    foodRewards: { eat_cake: 2, drink_tea: 2 },
+    xpReward: 60,
+    coinReward: 40,
+    lovePointsReward: 15,
+  },
+];
 
 export const PET_SPECIES: PetSpeciesMeta[] = [
   {
@@ -232,9 +338,10 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     category: 'food',
     title: 'Uống sữa ấm',
     emoji: '🥛',
-    shortDesc: 'Bổ sung năng lượng nhẹ nhàng',
+    shortDesc: 'Món cơ bản miễn phí, bổ sung năng lượng nhẹ nhàng',
     cooldownSec: 20,
     animType: 'eat',
+    rarity: 'basic',
     effects: { hunger: 16, happiness: 5, energy: 8, bond: 2 },
     xp: 14,
     coins: 5,
@@ -245,12 +352,16 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     category: 'food',
     title: 'Ăn cơm bento',
     emoji: '🍱',
-    shortDesc: 'Bữa chính no bụng đầy đủ dinh dưỡng',
+    shortDesc: 'Bữa chính cao cấp từ nhiệm vụ Học tập / Giấc ngủ',
     cooldownSec: 35,
     animType: 'eat',
-    effects: { hunger: 28, happiness: 8, energy: 10, bond: 3 },
-    xp: 20,
-    coins: 8,
+    rarity: 'special',
+    requiresPantry: true,
+    pantryBuyCost: 18,
+    unlockQuestId: 'uq_study',
+    effects: { hunger: 32, happiness: 10, energy: 12, bond: 4 },
+    xp: 26,
+    coins: 10,
     reactionTemplate: '{pet} măm hết hộp cơm bento hình trái tim của {actor}!',
   },
   {
@@ -258,12 +369,16 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     category: 'food',
     title: 'Ăn bánh dâu tây',
     emoji: '🍰',
-    shortDesc: 'Bánh ngọt làm tâm trạng bay bổng',
+    shortDesc: 'Món ngọt cao cấp từ nhiệm vụ Tâm trạng',
     cooldownSec: 30,
     animType: 'eat',
-    effects: { hunger: 14, happiness: 18, hygiene: -4, bond: 4 },
-    xp: 18,
-    coins: 7,
+    rarity: 'special',
+    requiresPantry: true,
+    pantryBuyCost: 15,
+    unlockQuestId: 'uq_mood',
+    effects: { hunger: 16, happiness: 24, hygiene: -4, bond: 5 },
+    xp: 24,
+    coins: 9,
     reactionTemplate: '{pet} ăn miếng bánh dâu dính kem lên mũi, nhìn {actor} cười tít mắt!',
   },
   {
@@ -271,12 +386,16 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     category: 'food',
     title: 'Uống trà sữa trân châu',
     emoji: '🧋',
-    shortDesc: 'Món khoái khẩu buổi chiều của hai đứa',
+    shortDesc: 'Món đặc biệt từ nhiệm vụ Uống nước / Cặp đôi',
     cooldownSec: 40,
     animType: 'eat',
-    effects: { hunger: 12, happiness: 22, energy: 6, bond: 5 },
-    xp: 22,
-    coins: 9,
+    rarity: 'legendary',
+    requiresPantry: true,
+    pantryBuyCost: 22,
+    unlockQuestId: 'uq_water',
+    effects: { hunger: 14, happiness: 28, energy: 8, bond: 6 },
+    xp: 30,
+    coins: 12,
     reactionTemplate: '{pet} hút rột rột ly trà sữa full topping {actor} mua cho!',
   },
 
@@ -289,9 +408,11 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Sạch bong kin kít, thơm mùi phấn em bé',
     cooldownSec: 45,
     animType: 'bath',
+    rarity: 'special',
+    unlockQuestId: 'uq_water',
     effects: { hygiene: 32, happiness: 10, energy: -4, bond: 4 },
-    xp: 22,
-    coins: 9,
+    xp: 24,
+    coins: 10,
     reactionTemplate: '{pet} chơi với bong bóng xà phòng do {actor} thổi, thơm nức luôn!',
   },
   {
@@ -302,9 +423,11 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Tút lại vẻ đẹp trai/xinh gái mỗi ngày',
     cooldownSec: 25,
     animType: 'bath',
+    rarity: 'special',
+    unlockQuestId: 'uq_mood',
     effects: { hygiene: 18, happiness: 12, bond: 5 },
-    xp: 16,
-    coins: 6,
+    xp: 18,
+    coins: 7,
     reactionTemplate: '{pet} lim dim sung sướng khi {actor} chải bộ lông bông mềm!',
   },
   {
@@ -315,6 +438,7 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Bảo vệ nụ cười lấp lánh sau bữa ăn',
     cooldownSec: 30,
     animType: 'bath',
+    rarity: 'basic',
     effects: { hygiene: 22, happiness: 4, intellect: 2, bond: 2 },
     xp: 15,
     coins: 6,
@@ -328,6 +452,8 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Kiểm tra nhịp tim, bổ sung vitamin',
     cooldownSec: 60,
     animType: 'bath',
+    rarity: 'special',
+    unlockQuestId: 'uq_water',
     effects: { hygiene: 15, energy: 16, happiness: 6, intellect: 3, bond: 5 },
     xp: 26,
     coins: 11,
@@ -343,6 +469,7 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Xoa đầu nhẹ nhàng tăng gắn kết',
     cooldownSec: 15,
     animType: 'love',
+    rarity: 'basic',
     effects: { happiness: 14, bond: 6, energy: 2 },
     xp: 12,
     coins: 5,
@@ -356,6 +483,7 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Truyền hơi ấm yêu thương từ hai đứa',
     cooldownSec: 20,
     animType: 'love',
+    rarity: 'basic',
     effects: { happiness: 16, bond: 8, energy: 4 },
     xp: 15,
     coins: 6,
@@ -369,9 +497,11 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Chạy nhảy tung tăng siêu vui nhộn',
     cooldownSec: 30,
     animType: 'play',
+    rarity: 'special',
+    unlockQuestId: 'uq_sleep',
     effects: { happiness: 22, energy: -10, hunger: -6, hygiene: -6, bond: 5 },
-    xp: 21,
-    coins: 8,
+    xp: 22,
+    coins: 9,
     reactionTemplate: '{pet} lon ton chạy bắt quả bóng {actor} ném rồi mang về khoe!',
   },
   {
@@ -382,6 +512,7 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Chuyện dễ thương giúp cả nhà vui vẻ',
     cooldownSec: 25,
     animType: 'play',
+    rarity: 'basic',
     effects: { happiness: 15, intellect: 5, bond: 5 },
     xp: 16,
     coins: 6,
@@ -395,8 +526,10 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Tạo dáng đáng yêu lưu vào album',
     cooldownSec: 35,
     animType: 'play',
+    rarity: 'special',
+    unlockQuestId: 'uq_mood',
     effects: { happiness: 14, bond: 7, hygiene: -2 },
-    xp: 19,
+    xp: 20,
     coins: 9,
     reactionTemplate: '{pet} giơ tay tạo dáng chữ V trước ống kính của {actor}!',
   },
@@ -410,9 +543,11 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Tới lớp gặp bạn mới, tăng trí tuệ mạnh',
     cooldownSec: 90,
     animType: 'study',
+    rarity: 'legendary',
+    unlockQuestId: 'uq_study',
     effects: { intellect: 14, energy: -12, hunger: -8, happiness: 8, bond: 4 },
-    xp: 34,
-    coins: 15,
+    xp: 36,
+    coins: 16,
     reactionTemplate: '{actor} đeo balo cho {pet} đi học — hôm nay bé được 10 điểm!',
   },
   {
@@ -423,6 +558,7 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Ngồi ngay ngắn giải toán & ôn Triết',
     cooldownSec: 50,
     animType: 'study',
+    rarity: 'basic',
     effects: { intellect: 10, energy: -8, happiness: 5, bond: 6 },
     xp: 25,
     coins: 11,
@@ -436,6 +572,8 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Bổ sung kiến thức hay mỗi tối',
     cooldownSec: 40,
     animType: 'study',
+    rarity: 'special',
+    unlockQuestId: 'uq_study',
     effects: { intellect: 9, happiness: 8, energy: -4, bond: 3 },
     xp: 22,
     coins: 9,
@@ -449,6 +587,8 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Nuôi dưỡng tâm hồn nghệ thuật bay bổng',
     cooldownSec: 45,
     animType: 'study',
+    rarity: 'special',
+    unlockQuestId: 'uq_study',
     effects: { intellect: 8, happiness: 14, energy: -5, bond: 5 },
     xp: 24,
     coins: 10,
@@ -464,6 +604,8 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Hít thở không khí trong lành dưới hoa anh đào',
     cooldownSec: 50,
     animType: 'outdoor',
+    rarity: 'special',
+    unlockQuestId: 'uq_sleep',
     effects: { happiness: 18, energy: -8, hygiene: -5, bond: 7, intellect: 2 },
     xp: 25,
     coins: 11,
@@ -477,6 +619,8 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Trải thảm ăn trái cây & chụp ảnh nắng vàng',
     cooldownSec: 65,
     animType: 'outdoor',
+    rarity: 'special',
+    unlockQuestId: 'uq_sleep',
     effects: { happiness: 22, hunger: 12, energy: -6, hygiene: -4, bond: 9 },
     xp: 28,
     coins: 12,
@@ -490,9 +634,11 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Ước điều ước nhỏ cho hai đứa luôn hạnh phúc',
     cooldownSec: 60,
     animType: 'outdoor',
+    rarity: 'legendary',
+    unlockQuestId: 'uq_coop',
     effects: { happiness: 20, bond: 10, intellect: 4, energy: -4 },
-    xp: 27,
-    coins: 12,
+    xp: 28,
+    coins: 13,
     reactionTemplate: '{pet} chỉ lên sao băng cùng {actor}, lặng lẽ ước thật nhiều yêu thương!',
   },
   {
@@ -503,8 +649,10 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Chọn quà nhỏ & thưởng thêm xu sao',
     cooldownSec: 75,
     animType: 'outdoor',
+    rarity: 'legendary',
+    unlockQuestId: 'uq_coop',
     effects: { happiness: 24, energy: -8, bond: 6 },
-    xp: 26,
+    xp: 28,
     coins: 18,
     reactionTemplate: '{pet} ôm xe đẩy mini theo {actor}, chọn được món quà siêu xinh!',
   },
@@ -518,6 +666,7 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Giấc ngủ ngon hồi phục thật nhiều năng lượng',
     cooldownSec: 45,
     animType: 'sleep',
+    rarity: 'basic',
     effects: { energy: 36, happiness: 8, hunger: -4, bond: 4 },
     xp: 20,
     coins: 8,
@@ -531,6 +680,7 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Thư giãn nhẹ nhàng cùng giai điệu mưa rơi',
     cooldownSec: 30,
     animType: 'sleep',
+    rarity: 'basic',
     effects: { energy: 18, happiness: 14, intellect: 3, bond: 4 },
     xp: 17,
     coins: 7,
@@ -544,9 +694,11 @@ export const PET_ACTIVITIES: PetActivityDef[] = [
     shortDesc: 'Món quà tình yêu cộng dồi dào gắn kết & xu',
     cooldownSec: 90,
     animType: 'love',
+    rarity: 'legendary',
+    unlockQuestId: 'uq_coop',
     effects: { happiness: 25, bond: 14, energy: 10, hunger: 8 },
-    xp: 35,
-    coins: 20,
+    xp: 36,
+    coins: 22,
     reactionTemplate: '{pet} mở hộp quà hồng của {actor}, nhảy tưng tưng hạnh phúc!',
   },
 ];
@@ -561,6 +713,7 @@ export const PET_QUESTS: PetQuestDef[] = [
     xpReward: 35,
     coinReward: 20,
     lovePointsReward: 5,
+    foodRewards: { eat_cake: 1 },
     metric: 'feed',
   },
   {
@@ -572,17 +725,19 @@ export const PET_QUESTS: PetQuestDef[] = [
     xpReward: 30,
     coinReward: 15,
     lovePointsReward: 5,
+    foodRewards: { drink_tea: 1 },
     metric: 'care',
   },
   {
     id: 'q_study_1',
     title: 'Đôi bạn cùng tiến',
     emoji: '🎒',
-    description: 'Đưa bé đi học hoặc ôn bài cùng bé 1 lần',
+    description: 'Học cùng bé 1 lần hôm nay',
     target: 1,
     xpReward: 40,
     coinReward: 22,
     lovePointsReward: 5,
+    foodRewards: { eat_bento: 1 },
     metric: 'study',
   },
   {
@@ -594,6 +749,7 @@ export const PET_QUESTS: PetQuestDef[] = [
     xpReward: 35,
     coinReward: 18,
     lovePointsReward: 5,
+    foodRewards: { eat_cake: 1 },
     metric: 'outdoor',
   },
   {
@@ -605,6 +761,7 @@ export const PET_QUESTS: PetQuestDef[] = [
     xpReward: 55,
     coinReward: 35,
     lovePointsReward: 5,
+    foodRewards: { eat_bento: 1, drink_tea: 1 },
     metric: 'total',
   },
   {
@@ -616,6 +773,7 @@ export const PET_QUESTS: PetQuestDef[] = [
     xpReward: 80,
     coinReward: 50,
     lovePointsReward: 15,
+    foodRewards: { eat_bento: 2, eat_cake: 2, drink_tea: 2 },
     metric: 'coop',
   },
 ];
@@ -715,6 +873,10 @@ export function getSpeciesMeta(id: PetSpeciesId): PetSpeciesMeta {
 
 export function getActivityDef(id: string): PetActivityDef | undefined {
   return PET_ACTIVITIES.find((a) => a.id === id);
+}
+
+export function getUnlockQuestDef(id: string): PetUnlockQuestDef | undefined {
+  return PET_UNLOCK_QUESTS.find((q) => q.id === id);
 }
 
 export function getSceneDef(id: PetSceneId): PetSceneDef {
