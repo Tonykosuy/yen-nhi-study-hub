@@ -1,12 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Check, Heart, X } from 'lucide-react';
-import { CoupleActivities } from './components/CoupleActivities';
-import { CoupleChat } from './components/CoupleChat';
-import { CycleHealthTracker, type HealthSubTab } from './components/CycleHealthTracker';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Check, Heart, Loader2, X } from 'lucide-react';
+import { AppBackdrop } from './components/AppBackdrop';
 import { Dashboard } from './components/Dashboard';
-import { GeminiImporter } from './components/GeminiImporter';
-import { LocationTracker } from './components/LocationTracker';
-import { MemoriesGallery } from './components/MemoriesGallery';
 import { Navbar } from './components/Navbar';
 import {
   FloatingPomodoroBar,
@@ -16,13 +11,56 @@ import {
   StudyCheckInGate,
   WaterReminderToast,
 } from './components/Overlays';
-import { StudyStatsSchedule } from './components/StudyStatsSchedule';
-import { StudyWorkspace } from './components/StudyWorkspace';
-import { SyncModal } from './components/SyncModal';
-import { TogetherHub } from './components/TogetherHub';
+import type { HealthSubTab } from './components/CycleHealthTracker';
+import { useAppDisplayPrefs } from './hooks/useAppDisplayPrefs';
 import { todayKey, useStudyStore } from './hooks/useStudyStore';
 import { useWellnessTimers } from './hooks/useWellnessTimers';
+import { createDefaultSharedPet } from './utils/petEngine';
 import type { AppView, HealthReminder, StudyPack, WorkspaceTab } from './types/study';
+
+// Route-level code splitting: only Dashboard loads on startup!
+const SharedPetHub = lazy(() =>
+  import('./components/SharedPetHub').then((m) => ({ default: m.SharedPetHub }))
+);
+const CoupleActivities = lazy(() =>
+  import('./components/CoupleActivities').then((m) => ({ default: m.CoupleActivities }))
+);
+const CoupleChat = lazy(() =>
+  import('./components/CoupleChat').then((m) => ({ default: m.CoupleChat }))
+);
+const CycleHealthTracker = lazy(() =>
+  import('./components/CycleHealthTracker').then((m) => ({ default: m.CycleHealthTracker }))
+);
+const GeminiImporter = lazy(() =>
+  import('./components/GeminiImporter').then((m) => ({ default: m.GeminiImporter }))
+);
+const LocationTracker = lazy(() =>
+  import('./components/LocationTracker').then((m) => ({ default: m.LocationTracker }))
+);
+const MemoriesGallery = lazy(() =>
+  import('./components/MemoriesGallery').then((m) => ({ default: m.MemoriesGallery }))
+);
+const StudyStatsSchedule = lazy(() =>
+  import('./components/StudyStatsSchedule').then((m) => ({ default: m.StudyStatsSchedule }))
+);
+const StudyWorkspace = lazy(() =>
+  import('./components/StudyWorkspace').then((m) => ({ default: m.StudyWorkspace }))
+);
+const SyncModal = lazy(() =>
+  import('./components/SyncModal').then((m) => ({ default: m.SyncModal }))
+);
+const TogetherHub = lazy(() =>
+  import('./components/TogetherHub').then((m) => ({ default: m.TogetherHub }))
+);
+
+function ViewLoader() {
+  return (
+    <div className="cute-card p-10 flex flex-col items-center justify-center gap-3 text-rose-600 my-6">
+      <Loader2 className="w-7 h-7 animate-spin text-pink-500" />
+      <span className="text-xs font-bold">Đang mở gọn nhẹ...</span>
+    </div>
+  );
+}
 
 export function App() {
   const [view, setView] = useState<AppView>('dashboard');
@@ -35,7 +73,8 @@ export function App() {
   const [dueReminder, setDueReminder] = useState<HealthReminder | null>(null);
   const [dismissedRemKeys, setDismissedRemKeys] = useState<Record<string, number>>({});
 
-  const store = useStudyStore(view);
+  const display = useAppDisplayPrefs();
+  const store = useStudyStore(view, display.liteMode);
 
   const isGateLocked = store.role === 'nhi' && !store.hasCheckedInToday;
   const photoReminderHours = store.data.coupleMeta.photoReminderHours || 6;
@@ -119,36 +158,66 @@ export function App() {
 
   const selectedPack = store.data.packs.find((p) => p.id === selectedPackId) || null;
 
-  const handleOpenPack = (packId: string, tab: WorkspaceTab = 'lessons') => {
+  const handleNavigate = useCallback((nextView: AppView) => {
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: display.liteMode ? 'auto' : 'smooth' });
+  }, [display.liteMode]);
+
+  const handleOpenPack = useCallback((packId: string, tab: WorkspaceTab = 'lessons') => {
     setSelectedPackId(packId);
     setWorkspaceTab(tab);
     setView('workspace');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+    window.scrollTo({ top: 0, behavior: display.liteMode ? 'auto' : 'smooth' });
+  }, [display.liteMode]);
 
-  const handleCreatePack = (pack: StudyPack) => {
+  const handleCreatePack = useCallback((pack: StudyPack) => {
     store.addPack(pack);
     handleOpenPack(pack.id, 'lessons');
-  };
+  }, [handleOpenPack, store.addPack]);
 
-  const handleDeletePack = (packId: string) => {
+  const handleDeletePack = useCallback((packId: string) => {
     store.deletePack(packId);
     if (selectedPackId === packId) {
       setSelectedPackId(null);
       setView('dashboard');
     }
-  };
+  }, [selectedPackId, store.deletePack]);
 
-  const handleNavigate = (nextView: AppView) => {
-    setView(nextView);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleOpenHealth = (tab: HealthSubTab = 'overview') => {
+  const handleOpenHealth = useCallback((tab: HealthSubTab = 'overview') => {
     setHealthInitialTab(tab);
     setView('health');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+    window.scrollTo({ top: 0, behavior: display.liteMode ? 'auto' : 'smooth' });
+  }, [display.liteMode]);
+
+  const handleOpenPet = useCallback(() => handleNavigate('pet'), [handleNavigate]);
+  const handleOpenImporter = useCallback(() => handleNavigate('importer'), [handleNavigate]);
+  const handleOpenMemories = useCallback(() => handleNavigate('memories'), [handleNavigate]);
+  const handleOpenStats = useCallback(() => handleNavigate('stats'), [handleNavigate]);
+  const handleOpenTogether = useCallback(() => handleNavigate('together'), [handleNavigate]);
+  const handleOpenLocation = useCallback(() => handleNavigate('location'), [handleNavigate]);
+  const handleOpenLove = useCallback(() => handleNavigate('love'), [handleNavigate]);
+  const handleOpenSync = useCallback(() => setSyncModalOpen(true), []);
+  const handleOpenCheckIn = useCallback(() => setCheckInModalOpen(true), []);
+  const handleToggleRole = useCallback(
+    () => store.setRole(store.role === 'nhi' ? 'phuc' : 'nhi'),
+    [store.role, store.setRole]
+  );
+  const handleToggleSchedule = useCallback((id: string) => store.toggleScheduleDone(id), [store.toggleScheduleDone]);
+  const handleQuickAddSchedule = useCallback(
+    (title: string) =>
+      store.addScheduleItem({
+        dayOfWeek: 0,
+        time: '20:00',
+        title,
+        subject: 'Hôm nay',
+        color: 'lavender',
+      }),
+    [store.addScheduleItem]
+  );
+  const handleQuickAddTodo = useCallback(
+    (title: string) => store.addTodo({ title, priority: 'normal' }),
+    [store.addTodo]
+  );
 
   const renderDashboard = () => (
     <Dashboard
@@ -157,53 +226,55 @@ export function App() {
       todayCheckIn={store.todayCheckIn}
       onOpenPack={handleOpenPack}
       onDeletePack={handleDeletePack}
-      onOpenImporter={() => handleNavigate('importer')}
-      onOpenMemories={() => handleNavigate('memories')}
-      onOpenStats={() => handleNavigate('stats')}
-      onOpenTogether={() => handleNavigate('together')}
-      onOpenLocation={() => handleNavigate('location')}
-      onOpenLove={() => handleNavigate('love')}
+      onOpenImporter={handleOpenImporter}
+      onOpenMemories={handleOpenMemories}
+      onOpenStats={handleOpenStats}
+      onOpenTogether={handleOpenTogether}
+      onOpenLocation={handleOpenLocation}
+      onOpenLove={handleOpenLove}
       onOpenHealth={handleOpenHealth}
-      onOpenCheckInModal={() => setCheckInModalOpen(true)}
+      onOpenPet={handleOpenPet}
+      onOpenCheckInModal={handleOpenCheckIn}
+      liteMode={display.liteMode}
       pomoMode={timers.pomoMode}
       secondsLeft={timers.secondsLeft}
       isRunning={timers.isRunning}
       onTogglePomo={timers.togglePomodoro}
       onResetPomo={timers.resetPomodoro}
-      secondsUntilWater={timers.secondsUntilWater}
+      waterDeadlineMs={timers.waterDeadlineMs}
       onAddWater={store.addWaterCup}
       onTestWaterReminder={timers.triggerWaterReminderNow}
       onRequestNotifPerm={timers.requestNotificationPermission}
       onSetMood={store.setTodayMood}
       onUpdatePartnerStatus={store.updatePartnerStatus}
       onUpdateCoupleMeta={store.updateCoupleMeta}
-      onToggleSchedule={(id) => store.toggleScheduleDone(id)}
-      onQuickAddSchedule={(title) =>
-        store.addScheduleItem({
-          dayOfWeek: 0,
-          time: '20:00',
-          title,
-          subject: 'Hôm nay',
-          color: 'lavender',
-        })
-      }
+      onToggleSchedule={handleToggleSchedule}
+      onQuickAddSchedule={handleQuickAddSchedule}
       onToggleTodo={store.toggleTodo}
-      onQuickAddTodo={(title) => store.addTodo({ title, priority: 'normal' })}
+      onQuickAddTodo={handleQuickAddTodo}
     />
   );
 
+  const activePet = store.data.sharedPet || store.data.coupleMeta.sharedPet || createDefaultSharedPet();
+
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col relative">
+      <AppBackdrop theme={display.bgTheme} liteMode={display.liteMode} />
+
       <Navbar
         currentView={view}
         onNavigate={handleNavigate}
         syncStatus={store.syncStatus}
-        onOpenSync={() => setSyncModalOpen(true)}
+        onOpenSync={handleOpenSync}
         packCount={store.data.packs.length}
         role={store.role}
-        onToggleRole={() => store.setRole(store.role === 'nhi' ? 'phuc' : 'nhi')}
+        onToggleRole={handleToggleRole}
         unreadChatCount={store.unreadChatCount}
         pendingOpsCount={store.pendingOpsCount}
+        bgTheme={display.bgTheme}
+        liteMode={display.liteMode}
+        onCycleBgTheme={display.cycleBgTheme}
+        onToggleLiteMode={display.toggleLiteMode}
       />
 
       {/* Auto-connect banner when opened from Magic Invite Link */}
@@ -226,138 +297,155 @@ export function App() {
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 pt-5 sm:pt-7 overflow-x-hidden">
         {view === 'dashboard' && renderDashboard()}
-        {view === 'importer' && <GeminiImporter onCreatePack={handleCreatePack} />}
 
-        {view === 'workspace' && selectedPack && (
-          <StudyWorkspace
-            pack={selectedPack}
-            progress={store.data.progress[selectedPack.id]}
-            activeTab={workspaceTab}
-            onChangeTab={setWorkspaceTab}
-            onBack={() => handleNavigate('dashboard')}
-            onToggleLesson={(lessonId) => store.toggleLessonComplete(selectedPack.id, lessonId)}
-            onRateFlashcard={(cardId, rating) =>
-              store.rateFlashcard(selectedPack.id, cardId, rating)
-            }
-            onRecordSingleAnswer={store.recordSingleQuizAnswer}
-            onRecordQuiz={store.recordQuizAttempt}
-          />
-        )}
-        {view === 'workspace' && !selectedPack && renderDashboard()}
+        <Suspense fallback={<ViewLoader />}>
+          {view === 'pet' && (
+            <SharedPetHub
+              pet={activePet}
+              role={store.role}
+              liteMode={display.liteMode}
+              onPerformActivity={store.performPetActivity}
+              onTapPet={store.tapPet}
+              onClaimQuest={store.claimPetQuestReward}
+              onUpdateProfile={store.updatePetProfile}
+              onEquipOrBuyAccessory={store.equipOrBuyPetAccessory}
+              onEquipOrBuyScene={store.equipOrBuyPetScene}
+            />
+          )}
 
-        {view === 'health' && (
-          <CycleHealthTracker
-            key={healthInitialTab}
-            cycleHealth={store.data.cycleHealth}
-            role={store.role}
-            initialTab={healthInitialTab}
-            onUpsertDailyLog={store.upsertDailyHealthLog}
-            onDeleteDailyField={store.deleteDailyHealthField}
-            onStartPeriod={store.startPeriod}
-            onEndPeriod={store.endPeriod}
-            onTogglePeriodDay={store.togglePeriodDay}
-            onDeletePeriod={store.deleteCyclePeriod}
-            onUpsertReminder={store.upsertHealthReminder}
-            onDeleteReminder={store.deleteHealthReminder}
-            onUpdateSettings={store.updateCycleSettings}
-            onSendChat={store.sendChatMessage}
-          />
-        )}
+          {view === 'importer' && <GeminiImporter onCreatePack={handleCreatePack} />}
 
-        {view === 'stats' && (
-          <StudyStatsSchedule
-            data={store.data}
-            onLogManualMinutes={(mins) => store.logStudyMinutes(mins, false)}
-            onChangeDailyGoal={(mins) => store.updateCoupleMeta({ dailyGoalMinutes: mins })}
-            onAddSchedule={store.addScheduleItem}
-            onUpdateSchedule={store.updateScheduleItem}
-            onToggleSchedule={(id) => store.toggleScheduleDone(id)}
-            onDeleteSchedule={store.deleteScheduleItem}
-            onAddTodo={store.addTodo}
-            onToggleTodo={store.toggleTodo}
-            onUpdateTodo={store.updateTodo}
-            onDeleteTodo={store.deleteTodo}
-            onOpenCheckInModal={() => setCheckInModalOpen(true)}
-          />
-        )}
+          {view === 'workspace' && selectedPack && (
+            <StudyWorkspace
+              pack={selectedPack}
+              progress={store.data.progress[selectedPack.id]}
+              activeTab={workspaceTab}
+              onChangeTab={setWorkspaceTab}
+              onBack={() => handleNavigate('dashboard')}
+              onToggleLesson={(lessonId) => store.toggleLessonComplete(selectedPack.id, lessonId)}
+              onRateFlashcard={(cardId, rating) =>
+                store.rateFlashcard(selectedPack.id, cardId, rating)
+              }
+              onRecordSingleAnswer={store.recordSingleQuizAnswer}
+              onRecordQuiz={store.recordQuizAttempt}
+            />
+          )}
+          {view === 'workspace' && !selectedPack && renderDashboard()}
 
-        {view === 'love' && (
-          <CoupleActivities
-            data={store.data}
-            role={store.role}
-            secondsUntilPhoto={timers.secondsUntilPhoto}
-            photoReminderHours={photoReminderHours}
-            onTriggerPhotoReminder={timers.triggerPhotoReminderNow}
-            onSendPoke={store.sendLovePoke}
-            onSaveDailyAnswer={store.saveDailyAnswer}
-            onAddCoupon={store.addCoupon}
-            onRedeemCoupon={store.redeemCoupon}
-            onDeleteCoupon={store.deleteCoupon}
-            onAddBucket={store.addBucketItem}
-            onToggleBucket={store.toggleBucketItem}
-            onDeleteBucket={store.deleteBucketItem}
-            onSendChat={store.sendChatMessage}
-            onAddMemory={store.addSharedMemory}
-          />
-        )}
+          {view === 'health' && (
+            <CycleHealthTracker
+              key={healthInitialTab}
+              cycleHealth={store.data.cycleHealth}
+              role={store.role}
+              initialTab={healthInitialTab}
+              onUpsertDailyLog={store.upsertDailyHealthLog}
+              onDeleteDailyField={store.deleteDailyHealthField}
+              onStartPeriod={store.startPeriod}
+              onEndPeriod={store.endPeriod}
+              onTogglePeriodDay={store.togglePeriodDay}
+              onDeletePeriod={store.deleteCyclePeriod}
+              onUpsertReminder={store.upsertHealthReminder}
+              onDeleteReminder={store.deleteHealthReminder}
+              onUpdateSettings={store.updateCycleSettings}
+              onSendChat={store.sendChatMessage}
+            />
+          )}
 
-        {view === 'together' && (
-          <TogetherHub
-            room={store.data.togetherRoom}
-            role={store.role}
-            statuses={store.data.partnerStatuses}
-            messages={store.data.chatMessages}
-            pomoMode={timers.pomoMode}
-            secondsLeft={timers.secondsLeft}
-            isRunning={timers.isRunning}
-            onTogglePomo={timers.togglePomodoro}
-            onUpdateRoom={store.updateTogetherRoom}
-            onAddPlaylistItem={store.addPlaylistItem}
-            onDeletePlaylistItem={store.deletePlaylistItem}
-            onUpdateStatus={store.updatePartnerStatus}
-            onSendMessage={store.sendChatMessage}
-          />
-        )}
+          {view === 'stats' && (
+            <StudyStatsSchedule
+              data={store.data}
+              onLogManualMinutes={(mins) => store.logStudyMinutes(mins, false)}
+              onChangeDailyGoal={(mins) => store.updateCoupleMeta({ dailyGoalMinutes: mins })}
+              onAddSchedule={store.addScheduleItem}
+              onUpdateSchedule={store.updateScheduleItem}
+              onToggleSchedule={handleToggleSchedule}
+              onDeleteSchedule={store.deleteScheduleItem}
+              onAddTodo={store.addTodo}
+              onToggleTodo={store.toggleTodo}
+              onUpdateTodo={store.updateTodo}
+              onDeleteTodo={store.deleteTodo}
+              onOpenCheckInModal={handleOpenCheckIn}
+            />
+          )}
 
-        {view === 'location' && (
-          <LocationTracker
-            locations={store.data.locations}
-            role={store.role}
-            onUpdateLocation={store.updatePartnerLocation}
-            isSyncConfigured={store.isSyncConfigured}
-            syncStatus={store.syncStatus}
-            onPullSync={() => store.pullNow()}
-            onOpenSyncModal={() => setSyncModalOpen(true)}
-          />
-        )}
+          {view === 'love' && (
+            <CoupleActivities
+              data={store.data}
+              role={store.role}
+              photoDeadlineMs={timers.photoDeadlineMs}
+              photoReminderHours={photoReminderHours}
+              onTriggerPhotoReminder={timers.triggerPhotoReminderNow}
+              onSendPoke={store.sendLovePoke}
+              onSaveDailyAnswer={store.saveDailyAnswer}
+              onAddCoupon={store.addCoupon}
+              onRedeemCoupon={store.redeemCoupon}
+              onDeleteCoupon={store.deleteCoupon}
+              onAddBucket={store.addBucketItem}
+              onToggleBucket={store.toggleBucketItem}
+              onDeleteBucket={store.deleteBucketItem}
+              onSendChat={store.sendChatMessage}
+              onAddMemory={store.addSharedMemory}
+            />
+          )}
 
-        {view === 'chat' && (
-          <CoupleChat
-            messages={store.data.chatMessages}
-            role={store.role}
-            onChangeRole={store.setRole}
-            onSendMessage={store.sendChatMessage}
-            onToggleLike={store.toggleLikeMessage}
-            isSyncConfigured={store.isSyncConfigured}
-            syncStatus={store.syncStatus}
-            partnerPresence={store.partnerPresence}
-            pendingChatIds={store.pendingChatIds}
-            onNotifyTyping={store.notifyTyping}
-            onPullSync={() => store.pullNow()}
-            onOpenSyncModal={() => setSyncModalOpen(true)}
-          />
-        )}
+          {view === 'together' && (
+            <TogetherHub
+              room={store.data.togetherRoom}
+              role={store.role}
+              statuses={store.data.partnerStatuses}
+              messages={store.data.chatMessages}
+              pomoMode={timers.pomoMode}
+              secondsLeft={timers.secondsLeft}
+              isRunning={timers.isRunning}
+              onTogglePomo={timers.togglePomodoro}
+              onUpdateRoom={store.updateTogetherRoom}
+              onAddPlaylistItem={store.addPlaylistItem}
+              onDeletePlaylistItem={store.deletePlaylistItem}
+              onUpdateStatus={store.updatePartnerStatus}
+              onSendMessage={store.sendChatMessage}
+            />
+          )}
 
-        {view === 'memories' && (
-          <MemoriesGallery
-            role={store.role}
-            sharedMemories={store.data.sharedMemories}
-            onAddMemory={store.addSharedMemory}
-            onLikeMemory={store.likeSharedMemory}
-            onCommentMemory={store.commentSharedMemory}
-            onDeleteMemory={store.deleteSharedMemory}
-          />
-        )}
+          {view === 'location' && (
+            <LocationTracker
+              locations={store.data.locations}
+              role={store.role}
+              onUpdateLocation={store.updatePartnerLocation}
+              isSyncConfigured={store.isSyncConfigured}
+              syncStatus={store.syncStatus}
+              onPullSync={() => store.pullNow()}
+              onOpenSyncModal={handleOpenSync}
+            />
+          )}
+
+          {view === 'chat' && (
+            <CoupleChat
+              messages={store.data.chatMessages}
+              role={store.role}
+              onChangeRole={store.setRole}
+              onSendMessage={store.sendChatMessage}
+              onToggleLike={store.toggleLikeMessage}
+              isSyncConfigured={store.isSyncConfigured}
+              syncStatus={store.syncStatus}
+              partnerPresence={store.partnerPresence}
+              pendingChatIds={store.pendingChatIds}
+              onNotifyTyping={store.notifyTyping}
+              onPullSync={() => store.pullNow()}
+              onOpenSyncModal={handleOpenSync}
+            />
+          )}
+
+          {view === 'memories' && (
+            <MemoriesGallery
+              role={store.role}
+              sharedMemories={store.data.sharedMemories}
+              onAddMemory={store.addSharedMemory}
+              onLikeMemory={store.likeSharedMemory}
+              onCommentMemory={store.commentSharedMemory}
+              onDeleteMemory={store.deleteSharedMemory}
+            />
+          )}
+        </Suspense>
       </main>
 
       <footer className="text-center py-6 pb-28 lg:pb-6 text-xs text-rose-500/80 flex items-center justify-center gap-1.5">
@@ -437,26 +525,30 @@ export function App() {
         onToggle={timers.togglePomodoro}
       />
 
-      <SyncModal
-        open={syncModalOpen}
-        onClose={() => setSyncModalOpen(false)}
-        role={store.role}
-        sheetsConfig={store.sheetsConfig}
-        legacyGithubConfig={store.legacyGithubConfig}
-        syncStatus={store.syncStatus}
-        syncError={store.syncError}
-        lastSyncedAt={store.lastSyncedAt}
-        syncRev={store.syncRev}
-        pendingOpsCount={store.pendingOpsCount}
-        partnerPresence={store.partnerPresence}
-        onSaveSheetsConfig={store.updateSheetsConfig}
-        onPull={store.pullNow}
-        onPushFull={store.pushFullNow}
-        onFlushOps={store.flushOps}
-        onPullLegacyGitHub={store.pullLegacyGitHub}
-        onExportJson={store.exportJson}
-        onImportJson={store.importJson}
-      />
+      {syncModalOpen && (
+        <Suspense fallback={null}>
+          <SyncModal
+            open={syncModalOpen}
+            onClose={() => setSyncModalOpen(false)}
+            role={store.role}
+            sheetsConfig={store.sheetsConfig}
+            legacyGithubConfig={store.legacyGithubConfig}
+            syncStatus={store.syncStatus}
+            syncError={store.syncError}
+            lastSyncedAt={store.lastSyncedAt}
+            syncRev={store.syncRev}
+            pendingOpsCount={store.pendingOpsCount}
+            partnerPresence={store.partnerPresence}
+            onSaveSheetsConfig={store.updateSheetsConfig}
+            onPull={store.pullNow}
+            onPushFull={store.pushFullNow}
+            onFlushOps={store.flushOps}
+            onPullLegacyGitHub={store.pullLegacyGitHub}
+            onExportJson={store.exportJson}
+            onImportJson={store.importJson}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

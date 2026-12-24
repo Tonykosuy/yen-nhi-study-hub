@@ -245,7 +245,108 @@ export interface CoupleMeta {
   waterReminderMinutes: number;
   photoReminderHours?: number;
   countdowns: CountdownItem[];
+  sharedPet?: SharedPetState;
   updatedAt?: string;
+}
+
+/* ==================== SHARED VIRTUAL PET (TAMAGOTCHI) ==================== */
+
+export type PetSpeciesId =
+  | 'cat'
+  | 'corgi'
+  | 'bunny'
+  | 'red_panda'
+  | 'duck'
+  | 'fox'
+  | 'capybara'
+  | 'dragon';
+
+export type PetStageId = 'egg' | 'baby' | 'toddler' | 'teen' | 'adult' | 'legend';
+
+export type PetActivityCategory = 'food' | 'care' | 'play' | 'study' | 'outdoor' | 'rest';
+
+export type PetAccessoryId =
+  | 'none'
+  | 'pink_bow'
+  | 'glasses'
+  | 'scarf'
+  | 'beret'
+  | 'headphones'
+  | 'grad_cap'
+  | 'crown';
+
+export type PetSceneId =
+  | 'pastel_room'
+  | 'sakura_park'
+  | 'classroom'
+  | 'sunset_beach'
+  | 'starry_garden'
+  | 'milk_tea_cafe';
+
+export type PetAnimType = 'eat' | 'bath' | 'love' | 'play' | 'study' | 'outdoor' | 'sleep';
+
+export type PetMoodKey =
+  | 'happy'
+  | 'love'
+  | 'eating'
+  | 'bathing'
+  | 'sleeping'
+  | 'studying'
+  | 'hungry'
+  | 'tired'
+  | 'dirty';
+
+export interface PetStats {
+  hunger: number;
+  happiness: number;
+  hygiene: number;
+  energy: number;
+  intellect: number;
+  bond: number;
+}
+
+export interface PetActivityLog {
+  id: string;
+  activityId: string;
+  title: string;
+  emoji: string;
+  actor: UserRole;
+  xpGained: number;
+  coinsGained: number;
+  timestamp: string;
+}
+
+export interface PetDailyProgress {
+  date: string;
+  feedCount: number;
+  careCount: number;
+  studyCount: number;
+  outdoorCount: number;
+  totalCount: number;
+  actors: UserRole[];
+  claimedQuestIds: string[];
+}
+
+export interface SharedPetState {
+  id: string;
+  name: string;
+  species: PetSpeciesId;
+  adoptedAt: string;
+  xp: number;
+  coins: number;
+  stats: PetStats;
+  lastDecayAt: string;
+  equippedAccessory: PetAccessoryId;
+  unlockedAccessories: PetAccessoryId[];
+  equippedScene: PetSceneId;
+  unlockedScenes: PetSceneId[];
+  careStreak: number;
+  lastCareDate: string | null;
+  totalInteractions: number;
+  cooldowns: Record<string, string>;
+  daily: PetDailyProgress;
+  recentLogs: PetActivityLog[];
+  updatedAt: string;
 }
 
 /* ==================== MENSTRUAL CYCLE & WOMEN'S HEALTH ==================== */
@@ -396,6 +497,7 @@ export interface AppData {
   lovePoints: number;
   coupleMeta: CoupleMeta;
   cycleHealth: CycleHealthData;
+  sharedPet?: SharedPetState;
   deletedIds?: Record<string, string>;
 }
 
@@ -499,5 +601,6 @@ export type AppView =
   | 'location'
   | 'chat'
   | 'love'
-  | 'health';
+  | 'health'
+  | 'pet';
 export type WorkspaceTab = 'lessons' | 'mindmap' | 'flashcards' | 'quiz';

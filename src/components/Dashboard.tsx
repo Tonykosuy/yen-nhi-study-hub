@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   BookOpen,
   Camera,
@@ -41,13 +41,15 @@ interface DashboardProps {
   onOpenLocation: () => void;
   onOpenLove: () => void;
   onOpenHealth: (tab?: 'overview' | 'log') => void;
+  onOpenPet: () => void;
   onOpenCheckInModal: () => void;
+  liteMode?: boolean;
   pomoMode: 'focus' | 'break';
   secondsLeft: number;
   isRunning: boolean;
   onTogglePomo: () => void;
   onResetPomo: () => void;
-  secondsUntilWater: number;
+  waterDeadlineMs: number;
   onAddWater: () => void;
   onTestWaterReminder: () => void;
   onRequestNotifPerm: () => void;
@@ -83,7 +85,7 @@ function calcPackPercent(pack: StudyPack, progress?: AppData['progress'][string]
   return Math.round((lessonPct * 0.6 + cardPct * 0.4) * 100);
 }
 
-export function Dashboard({
+export const Dashboard = memo(function Dashboard({
   data,
   role,
   todayCheckIn,
@@ -96,13 +98,15 @@ export function Dashboard({
   onOpenLocation,
   onOpenLove,
   onOpenHealth,
+  onOpenPet,
   onOpenCheckInModal,
+  liteMode = false,
   pomoMode,
   secondsLeft,
   isRunning,
   onTogglePomo,
   onResetPomo,
-  secondsUntilWater,
+  waterDeadlineMs,
   onAddWater,
   onTestWaterReminder,
   onRequestNotifPerm,
@@ -166,9 +170,9 @@ export function Dashboard({
   return (
     <div className="space-y-8 pb-28 lg:pb-12">
       {/* Hero Section */}
-      <section className="relative overflow-hidden rounded-[2rem] border-2 border-pink-200/80 bg-gradient-to-br from-white via-rose-50/80 to-purple-50/70 p-6 sm:p-8 shadow-xl shadow-pink-200/35">
-        <div className="absolute -top-12 -left-12 w-40 h-40 rounded-full bg-pink-200/40 blur-2xl pointer-events-none" />
-        <div className="absolute -bottom-16 right-1/3 w-48 h-48 rounded-full bg-violet-200/35 blur-2xl pointer-events-none" />
+      <section className="relative overflow-hidden rounded-[2rem] border-2 border-pink-200/80 bg-gradient-to-br from-white via-rose-50/80 to-purple-50/70 p-6 sm:p-8 shadow-lg shadow-pink-200/25">
+        <div className="hidden sm:block absolute -top-12 -left-12 w-40 h-40 rounded-full bg-pink-200/40 blur-2xl pointer-events-none" />
+        <div className="hidden sm:block absolute -bottom-16 right-1/3 w-48 h-48 rounded-full bg-violet-200/35 blur-2xl pointer-events-none" />
 
         <div className="relative grid lg:grid-cols-[1.35fr_0.9fr] gap-8 items-center">
           <div className="space-y-4">
@@ -319,6 +323,7 @@ export function Dashboard({
                   <img
                     src={assetUrl(activePhoto.src)}
                     alt={activePhoto.caption}
+                    decoding="async"
                     className="w-full h-full object-cover object-center"
                   />
                 </div>
@@ -350,7 +355,7 @@ export function Dashboard({
         onTogglePomo={onTogglePomo}
         onResetPomo={onResetPomo}
         wellnessToday={wellnessToday}
-        secondsUntilWater={secondsUntilWater}
+        waterDeadlineMs={waterDeadlineMs}
         waterReminderMinutes={data.coupleMeta.waterReminderMinutes}
         onAddWater={onAddWater}
         onChangeWaterInterval={(mins) => onUpdateCoupleMeta({ waterReminderMinutes: mins })}
@@ -370,11 +375,14 @@ export function Dashboard({
         locations={data.locations}
         togetherRoom={data.togetherRoom}
         cycleHealth={data.cycleHealth}
+        sharedPet={data.sharedPet || data.coupleMeta.sharedPet}
+        liteMode={liteMode}
         onOpenStats={onOpenStats}
         onOpenTogether={onOpenTogether}
         onOpenLocation={onOpenLocation}
         onOpenLove={onOpenLove}
         onOpenHealth={onOpenHealth}
+        onOpenPet={onOpenPet}
       />
 
       {/* Study Library */}
@@ -523,4 +531,4 @@ export function Dashboard({
       </section>
     </div>
   );
-}
+});

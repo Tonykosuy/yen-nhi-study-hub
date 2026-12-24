@@ -1,3 +1,4 @@
+import { mergeSharedPet } from '../utils/petEngine';
 import type {
   AppData,
   BucketItem,
@@ -602,8 +603,16 @@ export function mergeAppData(remote: Partial<AppData> | null, local: AppData): A
   // CoupleMeta
   const rMeta = remote.coupleMeta;
   const lMeta = local.coupleMeta;
-  const coupleMeta =
+  const coupleMetaBase =
     rMeta && (rMeta.updatedAt || '') > (lMeta?.updatedAt || '') ? rMeta : lMeta;
+
+  // SharedPet (conflict-free merge across top-level + coupleMeta mirror)
+  const remotePet = remote.sharedPet || rMeta?.sharedPet;
+  const localPet = local.sharedPet || lMeta?.sharedPet;
+  const sharedPet = remotePet || localPet ? mergeSharedPet(remotePet, localPet) : undefined;
+  const coupleMeta = sharedPet
+    ? { ...coupleMetaBase, sharedPet }
+    : coupleMetaBase;
 
   // Streak
   const rStreak = remote.streak || { current: 0, best: 0, lastStudyDate: null };
@@ -640,6 +649,7 @@ export function mergeAppData(remote: Partial<AppData> | null, local: AppData): A
     lovePoints,
     coupleMeta,
     cycleHealth,
+    ...(sharedPet ? { sharedPet } : {}),
     deletedIds,
   };
 }

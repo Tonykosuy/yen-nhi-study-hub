@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   AlertCircle,
   BarChart3,
@@ -11,9 +12,13 @@ import {
   Loader2,
   MapPin,
   MessageCircleHeart,
+  Palette,
+  PawPrint,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import { assetUrl, STICKERS } from '../data/memories';
+import { APP_BG_THEME_OPTIONS, type AppBgTheme } from '../hooks/useAppDisplayPrefs';
 import type { AppView, SyncStatus, UserRole } from '../types/study';
 
 interface NavbarProps {
@@ -26,9 +31,13 @@ interface NavbarProps {
   onToggleRole: () => void;
   unreadChatCount: number;
   pendingOpsCount?: number;
+  bgTheme: AppBgTheme;
+  liteMode: boolean;
+  onCycleBgTheme: () => void;
+  onToggleLiteMode: () => void;
 }
 
-export function Navbar({
+export const Navbar = memo(function Navbar({
   currentView,
   onNavigate,
   syncStatus,
@@ -38,21 +47,27 @@ export function Navbar({
   onToggleRole,
   unreadChatCount,
   pendingOpsCount = 0,
+  bgTheme,
+  liteMode,
+  onCycleBgTheme,
+  onToggleLiteMode,
 }: NavbarProps) {
+  const themeLabel = APP_BG_THEME_OPTIONS.find((t) => t.id === bgTheme)?.label || 'Hoa anh đào';
+
   const renderSyncBadge = () => {
     switch (syncStatus) {
       case 'syncing':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-1.5 rounded-full">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-1.5 rounded-full">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           </span>
         );
       case 'synced':
         return (
-          <span className="relative inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-full">
+          <span className="relative inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1.5 rounded-full">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <Cloud className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Live</span>
+            <span className="hidden xl:inline">Live</span>
             {pendingOpsCount > 0 && (
               <span className="text-[9px] font-bold bg-amber-400 text-white px-1 rounded-full">
                 {pendingOpsCount}
@@ -62,7 +77,7 @@ export function Navbar({
         );
       case 'error':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-full">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1.5 rounded-full">
             <AlertCircle className="w-3.5 h-3.5" />
             {pendingOpsCount > 0 && (
               <span className="text-[9px] font-bold">{pendingOpsCount}</span>
@@ -71,13 +86,13 @@ export function Navbar({
         );
       case 'idle':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 px-2.5 py-1.5 rounded-full">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 px-2 py-1.5 rounded-full">
             <Cloud className="w-3.5 h-3.5" />
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-pink-700 bg-pink-50 border border-pink-200 px-2.5 py-1.5 rounded-full">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-pink-700 bg-pink-50 border border-pink-200 px-2 py-1.5 rounded-full">
             <CloudOff className="w-3.5 h-3.5" />
           </span>
         );
@@ -85,43 +100,48 @@ export function Navbar({
   };
 
   const navBtnClass = (active: boolean) =>
-    `cute-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+    `cute-btn inline-flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
       active
-        ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-md shadow-pink-200'
+        ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-sm'
         : 'text-rose-800/80 hover:bg-pink-100/70'
     }`;
 
   return (
     <>
-      <header className="sticky top-0 z-40 backdrop-blur-md bg-[#fff9f5]/90 border-b-2 border-pink-100/90">
+      <header className="sticky top-0 z-40 bg-[#fff9f5]/95 border-b-2 border-pink-100/90">
         <div className="max-w-6xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
           <button
             onClick={() => onNavigate('dashboard')}
             className="flex items-center gap-2 group cursor-pointer text-left shrink-0"
           >
-            <div className="w-10 h-10 sticker-badge flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform">
+            <div className="w-9 h-9 sticker-badge flex items-center justify-center p-0.5">
               <img
                 src={assetUrl(STICKERS.bunny)}
                 alt="Bé thỏ ôn bài"
+                decoding="async"
                 className="w-full h-full object-contain"
               />
             </div>
             <div>
-              <div className="font-display font-bold text-sm sm:text-base leading-tight text-rose-800 flex items-center gap-1">
-                <span>Phúc & Nhi</span>
+              <div className="font-display font-bold text-sm leading-tight text-rose-800 flex items-center gap-1">
+                <span>Phúc &amp; Nhi</span>
                 <Heart className="w-3.5 h-3.5 fill-rose-400 text-rose-400 animate-heartbeat" />
               </div>
               <p className="text-[10px] font-medium text-rose-500/90">
-                Góc học • {packCount} bộ bài
+                {packCount} bộ bài
               </p>
             </div>
           </button>
 
           {/* Desktop Nav */}
-          <nav className="hidden lg:flex items-center gap-0.5 bg-white/85 p-1 rounded-full border border-pink-100 shadow-sm">
+          <nav className="hidden lg:flex items-center gap-0.5 bg-white/90 p-1 rounded-full border border-pink-100 shadow-sm overflow-x-auto">
             <button onClick={() => onNavigate('dashboard')} className={navBtnClass(currentView === 'dashboard' || currentView === 'workspace')}>
               <Home className="w-3.5 h-3.5" />
               Trang chủ
+            </button>
+            <button onClick={() => onNavigate('pet')} className={navBtnClass(currentView === 'pet')}>
+              <PawPrint className="w-3.5 h-3.5" />
+              Thú cưng
             </button>
             <button onClick={() => onNavigate('importer')} className={navBtnClass(currentView === 'importer')}>
               <Sparkles className="w-3.5 h-3.5" />
@@ -129,7 +149,7 @@ export function Navbar({
             </button>
             <button onClick={() => onNavigate('stats')} className={navBtnClass(currentView === 'stats')}>
               <BarChart3 className="w-3.5 h-3.5" />
-              Lịch & Todo
+              Lịch
             </button>
             <button onClick={() => onNavigate('health')} className={navBtnClass(currentView === 'health')}>
               <HeartPulse className="w-3.5 h-3.5" />
@@ -151,7 +171,7 @@ export function Navbar({
               <MessageCircleHeart className="w-3.5 h-3.5" />
               Nhắn tin
               {unreadChatCount > 0 && (
-                <span className="text-[10px] font-bold px-1.5 rounded-full bg-rose-500 text-white animate-pulse">
+                <span className="text-[10px] font-bold px-1.5 rounded-full bg-rose-500 text-white">
                   {unreadChatCount}
                 </span>
               )}
@@ -163,7 +183,29 @@ export function Navbar({
           </nav>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onCycleBgTheme}
+              className="cute-btn p-1.5 rounded-full bg-white border border-pink-200 text-rose-600 hover:bg-pink-50 cursor-pointer"
+              title={`Đổi hình nền: ${themeLabel}`}
+              aria-label={`Đổi hình nền (${themeLabel})`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleLiteMode}
+              className={`cute-btn p-1.5 rounded-full border cursor-pointer ${
+                liteMode
+                  ? 'bg-amber-100 border-amber-300 text-amber-700'
+                  : 'bg-white border-pink-200 text-rose-500 hover:bg-pink-50'
+              }`}
+              title={liteMode ? 'Chế độ Siêu Nhẹ: ĐANG BẬT (mượt cho máy yếu)' : 'Bật chế độ Siêu Nhẹ'}
+              aria-label={liteMode ? 'Tắt chế độ Siêu Nhẹ' : 'Bật chế độ Siêu Nhẹ'}
+            >
+              <Zap className={`w-3.5 h-3.5 ${liteMode ? 'fill-amber-500' : ''}`} />
+            </button>
             <button
               onClick={onToggleRole}
               className={`cute-btn text-[11px] font-bold px-2.5 py-1.5 rounded-full border cursor-pointer ${
@@ -186,8 +228,8 @@ export function Navbar({
         </div>
       </header>
 
-      {/* Mobile / APK Bottom Nav (6 concise tabs incl. Sức khỏe) */}
-      <nav className="lg:hidden fixed left-2 right-2 mobile-nav-safe z-40 bg-white/96 backdrop-blur-md border-2 border-pink-100 rounded-full px-1 py-1.5 shadow-xl shadow-pink-200/50 grid grid-cols-6 gap-0.5">
+      {/* Mobile / APK Bottom Nav (6 crisp tabs incl. Thú cưng & Sức khỏe — zero backdrop blur) */}
+      <nav className="lg:hidden fixed left-2 right-2 mobile-nav-safe z-40 bg-white/98 border-2 border-pink-100 rounded-full px-1 py-1.5 shadow-lg shadow-pink-200/35 grid grid-cols-6 gap-0.5">
         <button
           onClick={() => onNavigate('dashboard')}
           className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
@@ -198,13 +240,15 @@ export function Navbar({
           Trang chủ
         </button>
         <button
-          onClick={() => onNavigate('stats')}
+          onClick={() => onNavigate('pet')}
           className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
-            currentView === 'stats' ? 'bg-pink-100 text-rose-700' : 'text-rose-800/65'
+            currentView === 'pet'
+              ? 'bg-gradient-to-r from-amber-400 to-pink-400 text-white shadow-sm'
+              : 'text-rose-800/65'
           }`}
         >
-          <BarChart3 className="w-4 h-4" />
-          Lịch
+          <PawPrint className="w-4 h-4" />
+          Thú cưng
         </button>
         <button
           onClick={() => onNavigate('health')}
@@ -218,6 +262,15 @@ export function Navbar({
           Sức khỏe
         </button>
         <button
+          onClick={() => onNavigate('stats')}
+          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
+            currentView === 'stats' ? 'bg-pink-100 text-rose-700' : 'text-rose-800/65'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          Lịch
+        </button>
+        <button
           onClick={() => onNavigate('love')}
           className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
             currentView === 'love' ? 'bg-pink-100 text-rose-700' : 'text-rose-800/65'
@@ -225,15 +278,6 @@ export function Navbar({
         >
           <HeartHandshake className="w-4 h-4" />
           Yêu
-        </button>
-        <button
-          onClick={() => onNavigate('together')}
-          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
-            currentView === 'together' ? 'bg-violet-100 text-violet-700' : 'text-rose-800/65'
-          }`}
-        >
-          <Film className="w-4 h-4" />
-          Xem
         </button>
         <button
           onClick={() => onNavigate('chat')}
@@ -252,4 +296,4 @@ export function Navbar({
       </nav>
     </>
   );
-}
+});

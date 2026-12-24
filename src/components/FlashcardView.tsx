@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import confetti from 'canvas-confetti';
+import { fireConfetti } from '../utils/confetti';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -69,7 +69,7 @@ export function FlashcardView({ pack, masteredIds, reviewIds, onRate }: Flashcar
       !masteredIds.includes(activeCard.id) &&
       masteredIds.length + 1 >= pack.flashcards.length
     ) {
-      confetti({
+      fireConfetti({
         particleCount: 80,
         spread: 70,
         origin: { y: 0.6 },

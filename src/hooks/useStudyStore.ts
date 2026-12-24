@@ -22,6 +22,15 @@ import {
   sendOpsBeacon,
   sendTypingSignal,
 } from '../services/sheetsSync';
+import { getAccessoryDef, getSceneDef } from '../data/petCatalog';
+import {
+  applyPetActivity,
+  applyTapPet,
+  claimPetQuest,
+  createDefaultSharedPet,
+  mergeSharedPet,
+  type PetActionResult,
+} from '../utils/petEngine';
 import { playChime } from '../utils/soundEffects';
 import type {
   AppData,
@@ -41,9 +50,13 @@ import type {
   PartnerLocation,
   PartnerPresenceState,
   PartnerStatus,
+  PetAccessoryId,
+  PetSceneId,
+  PetSpeciesId,
   QuizAttempt,
   ScheduleItem,
   SharedMemory,
+  SharedPetState,
   SheetsSyncConfig,
   StudyPack,
   SyncChannelRevs,
@@ -336,6 +349,7 @@ function createInitialData(): AppData {
     lovePoints: 120,
     coupleMeta: defaultCoupleMeta(),
     cycleHealth: defaultCycleHealth(),
+    sharedPet: createDefaultSharedPet(),
     deletedIds: {},
   };
 }
@@ -366,6 +380,10 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
       : packs;
 
   const cycleHealth = mergeCycleHealth(parsed.cycleHealth, base.cycleHealth, deletedIds);
+  const sharedPet = mergeSharedPet(
+    parsed.sharedPet || parsed.coupleMeta?.sharedPet,
+    base.sharedPet
+  );
 
   return {
     version: 1,
@@ -432,9 +450,11 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
               }))
             : base.coupleMeta.countdowns,
           updatedAt: parsed.coupleMeta.updatedAt || base.coupleMeta.updatedAt,
+          sharedPet,
         }
-      : base.coupleMeta,
+      : { ...base.coupleMeta, sharedPet },
     cycleHealth,
+    sharedPet,
     deletedIds,
   };
 }
@@ -593,7 +613,7 @@ function bumpStreak(streak: AppData['streak']): AppData['streak'] {
   return { current: 1, best: Math.max(streak.best || 0, 1), lastStudyDate: today };
 }
 
-export function useStudyStore(activeView: AppView = 'dashboard') {
+export function useStudyStore(activeView: AppView = 'dashboard', liteMode = false) {
   const [data, setData] = useState<AppData>(loadLocalData);
   const [role, setRoleState] = useState<UserRole>(loadRole);
   const [sheetsConfig, setSheetsConfig] = useState<SheetsSyncConfig>(loadSheetsConfig);
@@ -622,15 +642,66 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
   const didInitialSyncRef = useRef(false);
   const seenChatIdsRef = useRef<Set<string>>(new Set(data.chatMessages.map((m) => m.id)));
   const bcRef = useRef<BroadcastChannel | null>(null);
+  const persistTimerRef = useRef<number | null>(null);
+  const presenceSigRef = useRef<string>('');
+  const lastSyncedAtMsRef = useRef<number>(0);
 
-  useEffect(() => {
-    dataRef.current = data;
+  const persistLeanDataNow = useCallback((snapshot: AppData) => {
     try {
-      localStorage.setItem(DATA_STORAGE_KEY, JSON.stringify(data));
+      const customOnlyPacks = snapshot.packs.filter(
+        (p) => p && p.id !== TRIET_HOC_PACK_ID && p.id !== SAMPLE_STUDY_PACK.id
+      );
+      const leanCopy: AppData = { ...snapshot, packs: customOnlyPacks };
+      localStorage.setItem(DATA_STORAGE_KEY, JSON.stringify(leanCopy));
     } catch {
       // Ignore storage quota errors
     }
-  }, [data]);
+  }, []);
+
+  const updatePresenceSafe = useCallback((next: PartnerPresenceState | undefined) => {
+    const safe = next || {};
+    const sig = JSON.stringify(safe);
+    if (sig !== presenceSigRef.current) {
+      presenceSigRef.current = sig;
+      setPartnerPresence(safe);
+    }
+  }, []);
+
+  const markSyncedSafe = useCallback((force = false) => {
+    const nowMs = Date.now();
+    if (force || nowMs - lastSyncedAtMsRef.current > 30000) {
+      lastSyncedAtMsRef.current = nowMs;
+      setLastSyncedAt(new Date(nowMs).toISOString());
+    }
+  }, []);
+
+  useEffect(() => {
+    dataRef.current = data;
+    if (persistTimerRef.current) window.clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = window.setTimeout(() => {
+      persistLeanDataNow(dataRef.current);
+    }, 450);
+  }, [data, persistLeanDataNow]);
+
+  useEffect(() => {
+    const flushNow = () => {
+      if (persistTimerRef.current) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      persistLeanDataNow(dataRef.current);
+    };
+    window.addEventListener('pagehide', flushNow);
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVis);
+      flushNow();
+    };
+  }, [persistLeanDataNow]);
 
   useEffect(() => {
     roleRef.current = role;
@@ -757,11 +828,11 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     try {
       const res = await pushOpsToSheets(cfg, roleRef.current, snapshot, viewRef.current);
       persistCursor(res.rev, res.channelRevs);
-      if (res.presence) setPartnerPresence(res.presence);
+      if (res.presence) updatePresenceSafe(res.presence);
 
       setPendingOps((prev) => prev.filter((o) => !sentOpIds.has(o.opId)));
       pendingOpsRef.current = pendingOpsRef.current.filter((o) => !sentOpIds.has(o.opId));
-      setLastSyncedAt(new Date().toISOString());
+      markSyncedSafe(true);
       setSyncStatus('synced');
       return { ok: true, message: 'Đã lưu lên Google Sheets theo thời gian thực! ⚡' };
     } catch (err) {
@@ -772,7 +843,7 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     } finally {
       isFlushingRef.current = false;
     }
-  }, [persistCursor]);
+  }, [markSyncedSafe, persistCursor, updatePresenceSafe]);
 
   const scheduleFlush = useCallback(
     (delayMs = 550) => {
@@ -900,16 +971,18 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
         role: roleRef.current,
         view: viewRef.current,
       });
-      setPartnerPresence(res.presence || {});
+      updatePresenceSafe(res.presence);
       if (res.changed && res.delta) {
         const merged = applyDeltaToAppData(dataRef.current, res.delta);
         notifyIncomingMessages(merged);
         dataRef.current = merged;
         setData(merged);
         bcRef.current?.postMessage({ type: 'DATA_UPDATE', data: merged });
+        markSyncedSafe(true);
+      } else {
+        markSyncedSafe(false);
       }
       persistCursor(res.rev, res.channelRevs);
-      setLastSyncedAt(new Date().toISOString());
       setSyncError(null);
       if (!isFlushingRef.current) setSyncStatus('synced');
     } catch (err) {
@@ -919,7 +992,7 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     } finally {
       isPollingRef.current = false;
     }
-  }, [flushOps, notifyIncomingMessages, persistCursor]);
+  }, [flushOps, markSyncedSafe, notifyIncomingMessages, persistCursor, updatePresenceSafe]);
 
   // Handle Magic Invite URL (?connect=NHI-SHEET:...) + initial pull on mount
   useEffect(() => {
@@ -949,8 +1022,11 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
   // Adaptive real-time polling loop + online/visibility hooks
   useEffect(() => {
     const isRealtimeView =
-      activeView === 'chat' || activeView === 'together' || activeView === 'location';
-    const intervalMs = isRealtimeView ? 2500 : 4000;
+      activeView === 'chat' ||
+      activeView === 'together' ||
+      activeView === 'location' ||
+      activeView === 'pet';
+    const intervalMs = isRealtimeView ? (liteMode ? 3500 : 2500) : liteMode ? 7000 : 4500;
 
     if (!isSheetsConfigValid(sheetsConfig)) return;
 
@@ -991,7 +1067,7 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       window.removeEventListener('online', onOnline);
     };
-  }, [activeView, flushOps, pollOnce, sheetsConfig]);
+  }, [activeView, flushOps, liteMode, pollOnce, sheetsConfig]);
 
   useEffect(() => {
     return () => {
@@ -2479,6 +2555,136 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     []
   );
 
+  // Shared Virtual Pet mutations (synced via both top-level sharedPet & coupleMeta.sharedPet mirror)
+  const commitSharedPet = useCallback(
+    (nextPet: SharedPetState, bonusLovePoints = 0) => {
+      const now = nextPet.updatedAt || new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const nextMeta: CoupleMeta = {
+            ...prev.coupleMeta,
+            sharedPet: nextPet,
+            updatedAt: now,
+          };
+          return {
+            ...prev,
+            sharedPet: nextPet,
+            coupleMeta: nextMeta,
+            lovePoints: prev.lovePoints + bonusLovePoints,
+          };
+        },
+        (next) => [
+          makeOp('meta_patch', {
+            sharedPet: next.sharedPet,
+            coupleMeta: next.coupleMeta,
+            ...(bonusLovePoints > 0 ? { lovePoints: next.lovePoints } : {}),
+          }),
+        ],
+        false,
+        350
+      );
+    },
+    [mutateData]
+  );
+
+  const performPetActivity = useCallback(
+    (activityId: string): PetActionResult => {
+      const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+      const res = applyPetActivity(current, activityId, roleRef.current);
+      if (res.ok) {
+        commitSharedPet(res.nextPet, res.leveledUp ? 10 : 2);
+      }
+      return res;
+    },
+    [commitSharedPet]
+  );
+
+  const tapPet = useCallback((): PetActionResult => {
+    const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+    const res = applyTapPet(current, roleRef.current);
+    if (res.xpGained > 0) {
+      commitSharedPet(res.nextPet, res.leveledUp ? 5 : 0);
+    }
+    return res;
+  }, [commitSharedPet]);
+
+  const claimPetQuestReward = useCallback(
+    (questId: string) => {
+      const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+      const res = claimPetQuest(current, questId, todayKey());
+      if (res.ok) {
+        commitSharedPet(res.nextPet, res.lovePointsReward);
+      }
+      return res;
+    },
+    [commitSharedPet]
+  );
+
+  const updatePetProfile = useCallback(
+    (patch: { name?: string; species?: PetSpeciesId }) => {
+      const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+      const now = new Date().toISOString();
+      const nextPet: SharedPetState = {
+        ...current,
+        ...(patch.name !== undefined ? { name: patch.name.trim().slice(0, 22) || current.name } : {}),
+        ...(patch.species !== undefined ? { species: patch.species } : {}),
+        updatedAt: now,
+      };
+      commitSharedPet(nextPet);
+    },
+    [commitSharedPet]
+  );
+
+  const equipOrBuyPetAccessory = useCallback(
+    (id: PetAccessoryId): { ok: boolean; message: string } => {
+      const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+      const def = getAccessoryDef(id);
+      const now = new Date().toISOString();
+      const unlocked = def.price === 0 || current.unlockedAccessories.includes(id);
+      if (unlocked) {
+        commitSharedPet({ ...current, equippedAccessory: id, updatedAt: now });
+        return { ok: true, message: `Đã đeo ${def.emoji} ${def.name} cho ${current.name}!` };
+      }
+      if (current.coins < def.price) {
+        return { ok: false, message: `Cần ${def.price} xu sao (hiện có ${current.coins} xu). Chăm bé thêm chút nha!` };
+      }
+      commitSharedPet({
+        ...current,
+        coins: current.coins - def.price,
+        unlockedAccessories: Array.from(new Set([...current.unlockedAccessories, id])),
+        equippedAccessory: id,
+        updatedAt: now,
+      });
+      return { ok: true, message: `Đã mở khóa & đeo ${def.emoji} ${def.name}!` };
+    },
+    [commitSharedPet]
+  );
+
+  const equipOrBuyPetScene = useCallback(
+    (id: PetSceneId): { ok: boolean; message: string } => {
+      const current = dataRef.current.sharedPet || dataRef.current.coupleMeta?.sharedPet || createDefaultSharedPet();
+      const def = getSceneDef(id);
+      const now = new Date().toISOString();
+      const unlocked = def.price === 0 || current.unlockedScenes.includes(id);
+      if (unlocked) {
+        commitSharedPet({ ...current, equippedScene: id, updatedAt: now });
+        return { ok: true, message: `Đã chuyển sang khung cảnh ${def.emoji} ${def.name}!` };
+      }
+      if (current.coins < def.price) {
+        return { ok: false, message: `Cần ${def.price} xu sao (hiện có ${current.coins} xu).` };
+      }
+      commitSharedPet({
+        ...current,
+        coins: current.coins - def.price,
+        unlockedScenes: Array.from(new Set([...current.unlockedScenes, id])),
+        equippedScene: id,
+        updatedAt: now,
+      });
+      return { ok: true, message: `Đã mở khóa bối cảnh ${def.emoji} ${def.name}!` };
+    },
+    [commitSharedPet]
+  );
+
   // Derived counters
   const today = todayKey();
   const hasCheckedInToday = data.checkIns.some((c) => c.date === today);
@@ -2592,6 +2798,12 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     upsertHealthReminder,
     deleteHealthReminder,
     updateCycleSettings,
+    performPetActivity,
+    tapPet,
+    claimPetQuestReward,
+    updatePetProfile,
+    equipOrBuyPetAccessory,
+    equipOrBuyPetScene,
     pullNow,
     pushFullNow,
     flushOps,

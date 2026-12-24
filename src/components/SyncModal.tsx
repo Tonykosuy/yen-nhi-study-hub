@@ -20,7 +20,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { DEFAULT_DIGEST_RECIPIENTS, DEFAULT_SHEETS_SYNC_URL } from '../config/syncDefaults';
-import { APPS_SCRIPT_CODE_GS } from '../data/appsScriptTemplate';
 import {
   buildMagicInviteUrl,
   decodeSheetsConnectCode,
@@ -103,7 +102,21 @@ export function SyncModal({
   const [morningHour, setMorningHour] = useState(10);
   const [eveningHour, setEveningHour] = useState(20);
 
+  // Lazy-loaded Code.gs v1.5.0 template (keeps 98KB out of main bundle)
+  const [scriptCode, setScriptCode] = useState<string>('');
+  const [loadingScript, setLoadingScript] = useState(false);
+
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open && tab === 'script' && !scriptCode && !loadingScript) {
+      setLoadingScript(true);
+      void import('../data/appsScriptTemplate')
+        .then((m) => setScriptCode(m.APPS_SCRIPT_CODE_GS))
+        .catch(() => setFeedback({ ok: false, text: 'Không tải được mã Code.gs. Thử mở lại tab nhé!' }))
+        .finally(() => setLoadingScript(false));
+    }
+  }, [open, tab, scriptCode, loadingScript]);
 
   useEffect(() => {
     if (open) {
@@ -322,7 +335,7 @@ export function SyncModal({
               { id: 'live', label: 'Google Sheets Live', icon: Cloud },
               { id: 'email', label: 'Email 10h & 20h', icon: Mail },
               { id: 'invite', label: 'Mời 2 máy (QR)', icon: QrCode },
-              { id: 'script', label: 'Code.gs v1.4.1', icon: ShieldCheck },
+              { id: 'script', label: 'Code.gs v1.5', icon: ShieldCheck },
               { id: 'backup', label: 'Sao lưu', icon: Download },
             ] as { id: TabKey; label: string; icon: typeof Cloud }[]
           ).map((t) => {
@@ -494,7 +507,7 @@ export function SyncModal({
             <div className="space-y-4">
               {emailWarning && (
                 <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-4 text-xs text-amber-900 space-y-2">
-                  <div className="font-bold">⚠️ Cần cập nhật Code.gs lên v1.4.1 để kích hoạt Email 10h &amp; 20h chống thư rác (Spam):</div>
+                  <div className="font-bold">⚠️ Cần cập nhật Code.gs lên v1.5.0 (Thú cưng chung + Email GmailApp chống Spam):</div>
                   <p>{emailWarning}</p>
                   <button
                     type="button"
@@ -502,7 +515,7 @@ export function SyncModal({
                     className="cute-btn inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold px-3.5 py-1.5 rounded-xl cursor-pointer"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    Mở tab Copy Code.gs v1.4.1
+                    Mở tab Copy Code.gs v1.5.0
                   </button>
                 </div>
               )}
@@ -710,22 +723,22 @@ export function SyncModal({
             </div>
           )}
 
-          {/* TAB 4: APPS SCRIPT v1.4.1 CODE */}
+          {/* TAB 4: APPS SCRIPT v1.5.0 CODE */}
           {tab === 'script' && (
             <div className="space-y-4">
               <div className="rounded-2xl bg-violet-50/70 border border-violet-200 p-4 space-y-2 text-xs text-rose-950 leading-relaxed">
                 <h3 className="font-display font-bold text-sm text-violet-900">
-                  🚀 Cập nhật Code.gs v1.4.1 (GmailApp chống vào thư rác / Spam)
+                  🚀 Cập nhật Code.gs v1.5.0 (Thú cưng chung + Email GmailApp chống Spam)
                 </h3>
                 <ol className="list-decimal list-inside space-y-1.5">
                   <li>
                     Mở Google Sheet <strong>Phúc Nhi</strong> → <strong>Tiện ích mở rộng → Apps Script</strong>.
                   </li>
                   <li>
-                    Bấm <strong>Copy Code.gs v1.4.1</strong> bên dưới → dán thay thế toàn bộ nội dung cũ → <strong>Lưu (Ctrl+S)</strong>.
+                    Bấm <strong>Copy Code.gs v1.5.0</strong> bên dưới → dán thay thế toàn bộ nội dung cũ → <strong>Lưu (Ctrl+S)</strong>.
                   </li>
                   <li>
-                    Chọn hàm <code>setupDatabase</code> → bấm <strong>Chạy (Run)</strong> → cấp thêm quyền <strong>GmailApp (chống thư rác) &amp; Triggers</strong> 1 lần (app giữ lịch gửi mail <strong>10:00 sáng &amp; 20:00 tối</strong>!).
+                    Chọn hàm <code>setupDatabase</code> → bấm <strong>Chạy (Run)</strong> → cấp thêm quyền <strong>GmailApp (chống thư rác) &amp; Triggers</strong> 1 lần (giữ lịch gửi mail <strong>10:00 sáng &amp; 20:00 tối</strong>!).
                   </li>
                   <li>
                     Bấm <strong>Triển khai (Deploy) → Quản lý tùy chọn triển khai</strong> → chọn đúng bản triển khai <code>AKfycbwN-...</code> → bấm icon bút chì ✏️ → <strong>Phiên bản: Phiên bản mới (New version) → Triển khai</strong> (giữ nguyên URL <code>/exec</code> cũ!).
@@ -735,21 +748,24 @@ export function SyncModal({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-rose-800">
-                  <code>google-apps-script/Code.gs</code> ({APPS_SCRIPT_CODE_GS.length.toLocaleString('vi-VN')} ký tự)
+                  <code>google-apps-script/Code.gs</code>{' '}
+                  {scriptCode ? `(${scriptCode.length.toLocaleString('vi-VN')} ký tự)` : '(Đang tải...)'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => void copyText('script', APPS_SCRIPT_CODE_GS)}
-                  className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm cursor-pointer"
+                  disabled={!scriptCode}
+                  onClick={() => void copyText('script', scriptCode)}
+                  className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {copiedKey === 'script' ? <Check className="w-4 h-4" /> : <ClipboardCopy className="w-4 h-4" />}
-                  {copiedKey === 'script' ? 'Đã copy Code.gs v1.4.1!' : 'Copy Code.gs v1.4.1'}
+                  {copiedKey === 'script' ? 'Đã copy Code.gs v1.5.0!' : 'Copy Code.gs v1.5.0'}
                 </button>
               </div>
 
               <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-900 text-emerald-100 text-[10px] p-3.5 font-mono leading-relaxed">
-                {APPS_SCRIPT_CODE_GS.slice(0, 3200)}
-                {'\n\n// ... (bấm "Copy Code.gs v1.4.1" để lấy đầy đủ 100% file!)'}
+                {scriptCode
+                  ? `${scriptCode.slice(0, 3200)}\n\n// ... (bấm "Copy Code.gs v1.5.0" để lấy đầy đủ 100% file!)`
+                  : '// Đang tải mã nguồn Code.gs v1.5.0...'}
               </pre>
             </div>
           )}

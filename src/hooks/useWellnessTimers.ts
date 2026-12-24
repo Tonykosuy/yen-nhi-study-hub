@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import confetti from 'canvas-confetti';
+import { fireConfetti } from '../utils/confetti';
 import { playChime } from '../utils/soundEffects';
 
 export const FOCUS_DURATION_SEC = 25 * 60;
@@ -28,25 +28,25 @@ export function useWellnessTimers({
   const [isBreakLocked, setIsBreakLocked] = useState(false);
   const elapsedFocusSecRef = useRef(0);
 
-  const safeWaterSec = Math.max(60, (waterReminderMinutes || 30) * 60);
-  const [secondsUntilWater, setSecondsUntilWater] = useState(safeWaterSec);
+  const safeWaterMs = Math.max(60, (waterReminderMinutes || 30) * 60) * 1000;
+  const [waterDeadlineMs, setWaterDeadlineMs] = useState(() => Date.now() + safeWaterMs);
   const [showWaterReminder, setShowWaterReminder] = useState(false);
 
-  // 6-hour photo reminder
+  // 6-hour photo reminder deadline (zero 1s/5s root re-renders!)
   const safePhotoMs = Math.max(1, photoReminderHours || 6) * 3600 * 1000;
   const [showPhotoReminder, setShowPhotoReminder] = useState(false);
   const [snoozedUntilMs, setSnoozedUntilMs] = useState<number>(0);
-  const [secondsUntilPhoto, setSecondsUntilPhoto] = useState<number>(() => {
-    if (!lastPhotoTimestamp) return Math.round(safePhotoMs / 1000);
-    return Math.max(0, Math.round((safePhotoMs - (Date.now() - lastPhotoTimestamp)) / 1000));
-  });
   const unlockedAtRef = useRef<number>(Date.now());
+  const photoDeadlineMs = (lastPhotoTimestamp ?? unlockedAtRef.current) + safePhotoMs;
 
   useEffect(() => {
-    setSecondsUntilWater((prev) => Math.min(prev, safeWaterSec) || safeWaterSec);
-  }, [safeWaterSec]);
+    setWaterDeadlineMs((prev) => {
+      const maxDeadline = Date.now() + safeWaterMs;
+      return prev > maxDeadline ? maxDeadline : prev;
+    });
+  }, [safeWaterMs]);
 
-  // Pomodoro tick
+  // Pomodoro tick — ONLY runs when user explicitly starts Pomodoro
   useEffect(() => {
     if (!isRunning) return;
     const timer = window.setInterval(() => {
@@ -56,7 +56,7 @@ export function useWellnessTimers({
             onLogStudyMinute(true);
             elapsedFocusSecRef.current = 0;
             playChime('break');
-            confetti({
+            fireConfetti({
               particleCount: 65,
               spread: 60,
               origin: { y: 0.55 },
@@ -87,48 +87,40 @@ export function useWellnessTimers({
     return () => window.clearInterval(timer);
   }, [isRunning, pomoMode, onLogStudyMinute]);
 
-  // Water reminder tick
+  // Lightweight water deadline monitor (checks every 15s, zero idle re-renders!)
   useEffect(() => {
     if (!enabled || showWaterReminder) return;
-    const timer = window.setInterval(() => {
-      setSecondsUntilWater((prev) => {
-        if (prev <= 1) {
-          playChime('water');
-          setShowWaterReminder(true);
-          try {
-            if ('Notification' in window && Notification.permission === 'granted') {
-              new Notification('💧 Tới giờ uống nước rồi Yến Nhi ơi!', {
-                body: 'Uống 1 ly nước cho da xinh & não tỉnh táo nha 💖',
-              });
-            }
-          } catch {
-            // ignore
+    const check = () => {
+      if (Date.now() >= waterDeadlineMs) {
+        playChime('water');
+        setShowWaterReminder(true);
+        try {
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('💧 Tới giờ uống nước rồi Yến Nhi ơi!', {
+              body: 'Uống 1 ly nước cho da xinh & não tỉnh táo nha 💖',
+            });
           }
-          return safeWaterSec;
+        } catch {
+          // ignore
         }
-        return prev - 1;
-      });
-    }, 1000);
+        setWaterDeadlineMs(Date.now() + safeWaterMs);
+      }
+    };
+    const timer = window.setInterval(check, 15000);
     return () => window.clearInterval(timer);
-  }, [enabled, showWaterReminder, safeWaterSec]);
+  }, [enabled, showWaterReminder, waterDeadlineMs, safeWaterMs]);
 
-  // 6-hour photo reminder monitor
+  // Lightweight 6-hour photo reminder monitor (checks every 30s, zero idle re-renders!)
   useEffect(() => {
     if (!enabled) return;
     const check = () => {
       const now = Date.now();
-      const baseTs = lastPhotoTimestamp ?? unlockedAtRef.current;
-      const elapsed = now - baseTs;
-      const remainingSec = Math.max(0, Math.round((safePhotoMs - elapsed) / 1000));
-      setSecondsUntilPhoto(remainingSec);
-
       if (
         !showPhotoReminder &&
         !isBreakLocked &&
-        remainingSec === 0 &&
+        now >= photoDeadlineMs &&
         now >= snoozedUntilMs
       ) {
-        // Avoid colliding in the first 15s right after app unlock if no photo existed yet
         if (lastPhotoTimestamp !== null || now - unlockedAtRef.current > 15000) {
           playChime('message');
           setShowPhotoReminder(true);
@@ -144,10 +136,17 @@ export function useWellnessTimers({
         }
       }
     };
-    check();
-    const t = window.setInterval(check, 5000);
+    const t = window.setInterval(check, 30000);
     return () => window.clearInterval(t);
-  }, [enabled, lastPhotoTimestamp, safePhotoMs, showPhotoReminder, isBreakLocked, snoozedUntilMs, photoReminderHours]);
+  }, [
+    enabled,
+    lastPhotoTimestamp,
+    photoDeadlineMs,
+    showPhotoReminder,
+    isBreakLocked,
+    snoozedUntilMs,
+    photoReminderHours,
+  ]);
 
   const togglePomodoro = useCallback(() => {
     if (isBreakLocked) return;
@@ -173,12 +172,12 @@ export function useWellnessTimers({
     onAddWater();
     playChime('success');
     setShowWaterReminder(false);
-    setSecondsUntilWater(safeWaterSec);
-  }, [onAddWater, safeWaterSec]);
+    setWaterDeadlineMs(Date.now() + safeWaterMs);
+  }, [onAddWater, safeWaterMs]);
 
   const snoozeWaterReminder = useCallback(() => {
     setShowWaterReminder(false);
-    setSecondsUntilWater(10 * 60);
+    setWaterDeadlineMs(Date.now() + 10 * 60 * 1000);
   }, []);
 
   const triggerWaterReminderNow = useCallback(() => {
@@ -188,7 +187,7 @@ export function useWellnessTimers({
 
   const snoozePhotoReminder = useCallback(() => {
     setShowPhotoReminder(false);
-    setSnoozedUntilMs(Date.now() + 30 * 60 * 1000); // 30 mins
+    setSnoozedUntilMs(Date.now() + 30 * 60 * 1000);
   }, []);
 
   const dismissPhotoReminder = useCallback(() => {
@@ -219,12 +218,12 @@ export function useWellnessTimers({
     togglePomodoro,
     resetPomodoro,
     unlockBreakEarly,
-    secondsUntilWater,
+    waterDeadlineMs,
     showWaterReminder,
     drinkWaterNow,
     snoozeWaterReminder,
     triggerWaterReminderNow,
-    secondsUntilPhoto,
+    photoDeadlineMs,
     showPhotoReminder,
     snoozePhotoReminder,
     dismissPhotoReminder,

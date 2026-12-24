@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import confetti from 'canvas-confetti';
+import { fireConfetti } from '../utils/confetti';
+import { LiveCountdown } from './LiveCountdown';
 import {
   Bell,
   Camera,
@@ -28,7 +29,7 @@ import type {
 interface CoupleActivitiesProps {
   data: AppData;
   role: UserRole;
-  secondsUntilPhoto: number;
+  photoDeadlineMs: number;
   photoReminderHours: number;
   onTriggerPhotoReminder: () => void;
   onSendPoke: (p: { type: string; emoji: string; label: string; alsoSendToChat?: boolean }) => void;
@@ -93,16 +94,10 @@ const WHEEL_CATEGORIES: Record<string, { label: string; defaultItems: string[] }
 const WHEEL_COLORS = ['#fbcfe8', '#ddd6fe', '#fed7aa', '#bbf7d0', '#bae6fd', '#fde68a', '#fecdd3', '#e9d5ff'];
 const DOODLE_COLORS = ['#e11d48', '#f472b6', '#8b5cf6', '#0ea5e9', '#10b981', '#f97316', '#3f2d38'];
 
-function formatHMS(sec: number): string {
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  return `${h}g ${String(m).padStart(2, '0')}p`;
-}
-
 export function CoupleActivities({
   data,
   role,
-  secondsUntilPhoto,
+  photoDeadlineMs,
   photoReminderHours,
   onTriggerPhotoReminder,
   onSendPoke,
@@ -163,7 +158,7 @@ export function CoupleActivities({
   const handlePoke = (poke: (typeof LOVE_POKES)[number]) => {
     onSendPoke({ ...poke, alsoSendToChat: true });
     playChime('success');
-    confetti({
+    fireConfetti({
       particleCount: 45,
       spread: 55,
       origin: { y: 0.65 },
@@ -187,7 +182,7 @@ export function CoupleActivities({
       setSpinning(false);
       setWinner(items[winIdx]);
       playChime('success');
-      confetti({
+      fireConfetti({
         particleCount: 70,
         spread: 65,
         origin: { y: 0.6 },
@@ -267,7 +262,7 @@ export function CoupleActivities({
       text: `🎨 Tranh vẽ tay siêu dễ thương của ${role === 'nhi' ? 'Nhi' : 'Phúc'} nè!`,
       photoDataUrl: url,
     });
-    confetti({ particleCount: 50, spread: 55, origin: { y: 0.7 } });
+    fireConfetti({ particleCount: 50, spread: 55, origin: { y: 0.7 } });
     playChime('success');
   };
 
@@ -280,7 +275,7 @@ export function CoupleActivities({
       tag: 'Đời thường 🧸',
       alsoSendToChat: true,
     });
-    confetti({ particleCount: 60, spread: 65, origin: { y: 0.65 } });
+    fireConfetti({ particleCount: 60, spread: 65, origin: { y: 0.65 } });
   };
 
   const bucketDoneCount = useMemo(
@@ -348,9 +343,7 @@ export function CoupleActivities({
             Nhắc gửi ảnh mỗi {photoReminderHours} tiếng
           </div>
           <div className="font-display font-bold text-lg text-rose-900">
-            {secondsUntilPhoto > 0
-              ? `Còn ${formatHMS(secondsUntilPhoto)}`
-              : '🥺 Tới giờ gửi ảnh rồi!'}
+            <LiveCountdown deadlineMs={photoDeadlineMs} format="hms" />
           </div>
           <div className="flex items-center justify-center gap-2">
             <button
@@ -455,7 +448,7 @@ export function CoupleActivities({
               if (!ansDraft.trim()) return;
               onSaveDailyAnswer(today, `q-${qIdx}`, ansDraft);
               setAnsDraft('');
-              confetti({ particleCount: 40, spread: 50, origin: { y: 0.7 } });
+              fireConfetti({ particleCount: 40, spread: 50, origin: { y: 0.7 } });
             }}
             className="flex gap-2"
           >
@@ -750,7 +743,7 @@ export function CoupleActivities({
                     <button
                       onClick={() => {
                         onRedeemCoupon(cp.id);
-                        confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
+                        fireConfetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
                       }}
                       className="cute-btn text-[10px] font-bold bg-rose-500 text-white px-2.5 py-1 rounded-full cursor-pointer"
                     >
@@ -816,7 +809,7 @@ export function CoupleActivities({
                   onClick={() => {
                     onToggleBucket(b.id);
                     if (!b.done) {
-                      confetti({ particleCount: 45, spread: 55, origin: { y: 0.7 } });
+                      fireConfetti({ particleCount: 45, spread: 55, origin: { y: 0.7 } });
                     }
                   }}
                   className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${

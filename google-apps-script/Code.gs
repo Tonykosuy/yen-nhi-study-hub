@@ -1,18 +1,18 @@
 /**
  * ============================================================================
- *  PHÚC & NHI STUDY HUB (v1.4.1) — GOOGLE SHEETS APPS SCRIPT REAL-TIME BACKEND
+ *  PHÚC & NHI STUDY HUB (v1.5.0) — GOOGLE SHEETS APPS SCRIPT REAL-TIME BACKEND
  * ============================================================================
  *  Hướng dẫn cài đặt / cập nhật (60 giây):
  *  1. Mở Google Sheet → Tiện ích mở rộng (Extensions) → Apps Script.
  *  2. Xóa hết code mặc định, dán toàn bộ file này vào Code.gs → Lưu (Ctrl+S).
  *  3. Chọn hàm `setupDatabase` ở thanh trên → bấm Chạy (Run) → cấp quyền 1 lần
- *     (tạo 12 tab dữ liệu + cấp quyền GmailApp chống thư rác + cài lịch 10:00 & 20:00!).
- *  4. Bấm Triển khai (Deploy) → Tùy chọn triển khai mới (hoặc Quản lý → Chỉnh sửa →
- *     Phiên bản mới / New version) → Web app → Execute as: Me → Who has access: Anyone.
- *  5. Copy URL `/exec` dán vào web (v1.4.1 đã gắn sẵn URL mặc định cho mọi thiết bị!).
+ *     (tạo 12 tab dữ liệu + cấp quyền GmailApp chống thư rác + đồng bộ Thú cưng chung!).
+ *  4. Bấm Triển khai (Deploy) → Quản lý tùy chọn triển khai → chọn bản AKfycbwN-...
+ *     → Chỉnh sửa → Phiên bản mới (New version) → Triển khai (giữ nguyên URL /exec!).
+ *  5. Copy URL `/exec` dán vào web (v1.5.0 đã gắn sẵn URL mặc định cho mọi thiết bị!).
  */
 
-const SCRIPT_VERSION = '1.4.1';
+const SCRIPT_VERSION = '1.5.0';
 const APP_LIVE_URL = 'https://tonykosuy.github.io/yen-nhi-study-hub/';
 const SPREADSHEET_ID = '';
 const ROOM_KEY = '';
@@ -1048,6 +1048,7 @@ function readSelectedChannels(ss, metaMap, channels) {
     if (metaMap.partnerStatuses) res.partnerStatuses = safeJsonParse(metaMap.partnerStatuses.value, undefined);
     if (metaMap.locations) res.locations = safeJsonParse(metaMap.locations.value, {});
     if (metaMap.togetherRoom) res.togetherRoom = safeJsonParse(metaMap.togetherRoom.value, undefined);
+    if (metaMap.sharedPet) res.sharedPet = safeJsonParse(metaMap.sharedPet.value, undefined);
     if (metaMap.deletedIds) res.deletedIds = safeJsonParse(metaMap.deletedIds.value, {});
   }
   if (want.chat) res.chatMessages = readChat(ss, photosMap);
@@ -1136,6 +1137,86 @@ function mergeProgressRecord(existing, incoming) {
     attempts: attempts,
     lastStudiedAt: useIncomingWrong ? incoming.lastStudiedAt : existing.lastStudiedAt,
   };
+}
+
+function mergeSharedPetServer(existing, incoming) {
+  if (!existing) return incoming;
+  if (!incoming) return existing;
+  const useInc = (incoming.updatedAt || '') >= (existing.updatedAt || '');
+  const newer = useInc ? incoming : existing;
+  const older = useInc ? existing : incoming;
+
+  const unlockedAccessories = uniqueStrings(
+    ['none', 'pink_bow'].concat(existing.unlockedAccessories || []),
+    incoming.unlockedAccessories || []
+  );
+  const unlockedScenes = uniqueStrings(
+    ['pastel_room', 'sakura_park'].concat(existing.unlockedScenes || []),
+    incoming.unlockedScenes || []
+  );
+
+  const logMap = {};
+  (existing.recentLogs || []).concat(incoming.recentLogs || []).forEach(function (item) {
+    if (item && item.id) logMap[item.id] = item;
+  });
+  const recentLogs = Object.keys(logMap)
+    .map(function (k) {
+      return logMap[k];
+    })
+    .sort(function (a, b) {
+      return (b.timestamp || '').localeCompare(a.timestamp || '');
+    })
+    .slice(0, 30);
+
+  const eDate = (existing.daily && existing.daily.date) || '';
+  const iDate = (incoming.daily && incoming.daily.date) || '';
+  let daily;
+  if (eDate === iDate && eDate) {
+    daily = {
+      date: eDate,
+      feedCount: Math.max(Number(existing.daily.feedCount || 0), Number(incoming.daily.feedCount || 0)),
+      careCount: Math.max(Number(existing.daily.careCount || 0), Number(incoming.daily.careCount || 0)),
+      studyCount: Math.max(Number(existing.daily.studyCount || 0), Number(incoming.daily.studyCount || 0)),
+      outdoorCount: Math.max(Number(existing.daily.outdoorCount || 0), Number(incoming.daily.outdoorCount || 0)),
+      totalCount: Math.max(Number(existing.daily.totalCount || 0), Number(incoming.daily.totalCount || 0)),
+      actors: uniqueStrings(existing.daily.actors || [], incoming.daily.actors || []),
+      claimedQuestIds: uniqueStrings(existing.daily.claimedQuestIds || [], incoming.daily.claimedQuestIds || []),
+    };
+  } else {
+    daily = iDate >= eDate ? incoming.daily : existing.daily;
+  }
+
+  const cooldowns = Object.assign({}, older.cooldowns || {});
+  const newerCd = newer.cooldowns || {};
+  Object.keys(newerCd).forEach(function (k) {
+    if (!cooldowns[k] || newerCd[k] > cooldowns[k]) cooldowns[k] = newerCd[k];
+  });
+
+  const adoptedAt =
+    existing.adoptedAt && incoming.adoptedAt
+      ? existing.adoptedAt < incoming.adoptedAt
+        ? existing.adoptedAt
+        : incoming.adoptedAt
+      : newer.adoptedAt || older.adoptedAt;
+
+  return Object.assign({}, older, newer, {
+    adoptedAt: adoptedAt,
+    xp: Math.max(Number(existing.xp || 0), Number(incoming.xp || 0)),
+    careStreak: Math.max(Number(existing.careStreak || 0), Number(incoming.careStreak || 0)),
+    lastCareDate:
+      (incoming.lastCareDate || '') >= (existing.lastCareDate || '')
+        ? incoming.lastCareDate
+        : existing.lastCareDate,
+    totalInteractions: Math.max(
+      Number(existing.totalInteractions || 0),
+      Number(incoming.totalInteractions || 0)
+    ),
+    unlockedAccessories: unlockedAccessories,
+    unlockedScenes: unlockedScenes,
+    cooldowns: cooldowns,
+    daily: daily,
+    recentLogs: recentLogs,
+  });
 }
 
 /* ==================== UPSERT ROW HELPERS ==================== */
@@ -1625,6 +1706,11 @@ function applyOpsBatch(ss, metaMap, state, ops) {
           const nextRoom = Object.assign({}, useInc ? p.togetherRoom : curRoom, { playlist: mergedPlaylist });
           setMetaKey(ss, metaMap, 'togetherRoom', nextRoom, p.togetherRoom.updatedAt || now);
         }
+        if (p.sharedPet) {
+          const curPet = metaMap.sharedPet ? safeJsonParse(metaMap.sharedPet.value, null) : null;
+          const mergedPet = mergeSharedPetServer(curPet, p.sharedPet);
+          setMetaKey(ss, metaMap, 'sharedPet', mergedPet, mergedPet.updatedAt || now);
+        }
         if (p.cycleSettings) {
           const curCs = metaMap.cycleSettings ? safeJsonParse(metaMap.cycleSettings.value, {}) : {};
           if ((p.cycleSettings.updatedAt || now) >= (curCs.updatedAt || '')) {
@@ -1795,6 +1881,7 @@ function mergeAndPersistFull(ss, metaMap, state, incoming) {
       partnerStatuses: incoming.partnerStatuses,
       locations: incoming.locations,
       togetherRoom: incoming.togetherRoom,
+      sharedPet: incoming.sharedPet || (incoming.coupleMeta && incoming.coupleMeta.sharedPet),
       cycleSettings: incoming.cycleHealth && incoming.cycleHealth.settings,
     },
   };
@@ -2434,6 +2521,29 @@ function buildDigestEmail(ss, metaMap, slot, recipientEmail) {
   const nhiStatusText = partnerStatuses.nhi ? (partnerStatuses.nhi.mood || '') + ' — ' + (partnerStatuses.nhi.statusText || '') : 'Chưa cập nhật';
   const phucStatusText = partnerStatuses.phuc ? (partnerStatuses.phuc.mood || '') + ' — ' + (partnerStatuses.phuc.statusText || '') : 'Chưa cập nhật';
 
+  // Shared Virtual Pet brief summary (safe & cute)
+  const sharedPet = metaMap.sharedPet
+    ? safeJsonParse(metaMap.sharedPet.value, null)
+    : coupleMeta.sharedPet || null;
+  let petHtml = '';
+  let petTextLine = '';
+  if (sharedPet && sharedPet.name) {
+    let remXp = Math.max(0, Number(sharedPet.xp || 0));
+    let petLv = 1;
+    while (remXp >= 40 + (petLv - 1) * 25 && petLv < 99) {
+      remXp -= 40 + (petLv - 1) * 25;
+      petLv += 1;
+    }
+    const ps = sharedPet.stats || {};
+    const hunger = ps.hunger !== undefined ? Math.round(Number(ps.hunger)) : 80;
+    const happy = ps.happiness !== undefined ? Math.round(Number(ps.happiness)) : 80;
+    petHtml =
+      '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-top:8px;font-size:12.5px;color:#78350f;">' +
+      '<strong>Thú cưng chung ' + escapeHtml(sharedPet.name) + '</strong> (Cấp ' + petLv + '): No ' + hunger + '% • Hạnh phúc ' + happy + '% • ' + Number(sharedPet.coins || 0) + ' xu sao' +
+      '</div>';
+    petTextLine = 'Thú cưng chung ' + sharedPet.name + ' (Lv.' + petLv + '): No ' + hunger + '% | Vui ' + happy + '%';
+  }
+
   const htmlBody =
     '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/></head>' +
     '<body style="margin:0;padding:16px;background:#fffafd;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Arial,sans-serif;color:#1f2937;line-height:1.55;">' +
@@ -2470,6 +2580,7 @@ function buildDigestEmail(ss, metaMap, slot, recipientEmail) {
     '</div>' +
     checkInHtml +
     chatHtml +
+    petHtml +
     '</div>' +
     // Section 3: Health & Cycle (Privacy-safe)
     '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:16px;">' +
@@ -2501,6 +2612,7 @@ function buildDigestEmail(ss, metaMap, slot, recipientEmail) {
     'Hoạt động và nhắn tin:',
     '- Check-in: ' + (todayCheckIn ? todayCheckIn.caption : 'Chưa điểm danh'),
     '- Tin nhắn hôm nay: ' + todayChats.length + ' | Chọc yêu: ' + todayPokes.length,
+    petTextLine ? '- ' + petTextLine : '',
     '',
     'Chu kỳ và sức khỏe:',
     '- Nước: ' + formatLitersForEmail(waterMl) + ' / ' + formatLitersForEmail(waterGoalMl) + ' L',

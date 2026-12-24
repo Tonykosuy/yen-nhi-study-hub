@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import confetti from 'canvas-confetti';
+import { fireConfetti } from '../utils/confetti';
 import {
   ArrowRight,
   CheckCircle2,
@@ -217,7 +217,7 @@ export function QuizView({ pack, progress, onRecordSingleAnswer, onRecordAttempt
 
     const pct = total > 0 ? score / total : 0;
     if (pct >= 0.7) {
-      confetti({
+      fireConfetti({
         particleCount: 100,
         spread: 75,
         origin: { y: 0.6 },

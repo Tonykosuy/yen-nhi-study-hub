@@ -1,3 +1,4 @@
+import { mergeSharedPet } from '../utils/petEngine';
 import type {
   AppData,
   AppView,
@@ -429,7 +430,7 @@ export async function sendDigestNowOnSheets(
   } catch (err) {
     return {
       ok: false,
-      message: err instanceof Error ? err.message : 'Không gửi được email (kiểm tra đã cập nhật Code.gs v1.4.0 & cấp quyền MailApp).',
+      message: err instanceof Error ? err.message : 'Không gửi được email (kiểm tra đã cập nhật Code.gs v1.5.0 & cấp quyền GmailApp).',
     };
   }
 }
@@ -477,6 +478,13 @@ export function coalesceOps(ops: SyncOp[]): SyncOp[] {
                 ...((cur.partnerStatuses as Record<string, unknown>) || {}),
               }
             : undefined;
+        const mergedPet =
+          prev.sharedPet || cur.sharedPet
+            ? mergeSharedPet(
+                prev.sharedPet as AppData['sharedPet'],
+                cur.sharedPet as AppData['sharedPet']
+              )
+            : undefined;
         result[existingIdx] = {
           ...op,
           payload: {
@@ -484,6 +492,7 @@ export function coalesceOps(ops: SyncOp[]): SyncOp[] {
             ...cur,
             ...(mergedLocs ? { locations: mergedLocs } : {}),
             ...(mergedStatuses ? { partnerStatuses: mergedStatuses } : {}),
+            ...(mergedPet ? { sharedPet: mergedPet } : {}),
           },
         };
       } else {

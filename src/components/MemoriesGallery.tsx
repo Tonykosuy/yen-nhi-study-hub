@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import confetti from 'canvas-confetti';
+import { fireConfetti } from '../utils/confetti';
 import {
   Camera,
   Heart,
@@ -95,7 +95,7 @@ export function MemoriesGallery({
       date: draftDate,
       alsoSendToChat: alsoChat,
     });
-    confetti({
+    fireConfetti({
       particleCount: 70,
       spread: 65,
       origin: { y: 0.6 },

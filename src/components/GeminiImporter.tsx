@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import confetti from 'canvas-confetti';
+import { fireConfetti } from '../utils/confetti';
 import {
   AlertTriangle,
   ArrowRight,
@@ -156,7 +156,7 @@ export function GeminiImporter({ onCreatePack }: GeminiImporterProps) {
       subject: subjectOverride.trim() || parseResult.pack.subject,
       colorTheme: themeOverride || parseResult.pack.colorTheme,
     };
-    confetti({
+    fireConfetti({
       particleCount: 70,
       spread: 65,
       origin: { y: 0.65 },

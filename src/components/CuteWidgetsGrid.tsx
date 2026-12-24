@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   CalendarDays,
@@ -12,6 +12,7 @@ import {
   MapPin,
   Music2,
   Pause,
+  PawPrint,
   Play,
   Plus,
   RotateCcw,
@@ -22,8 +23,11 @@ import {
 import { AmbientSoundEngine, type AmbientSoundType } from '../utils/soundEffects';
 import { FOCUS_DURATION_SEC } from '../hooks/useWellnessTimers';
 import { formatMMSS } from './Overlays';
+import { LiveCountdown } from './LiveCountdown';
+import { PetSprite } from './PetSprite';
 import { todayKey } from '../hooks/useStudyStore';
-import { haversineKm } from './LocationTracker';
+import { haversineKm } from '../utils/geo';
+import { computeEffectivePetStats, createDefaultSharedPet, getPetLevelInfo, getPetMood } from '../utils/petEngine';
 import { formatLitersVi, getCycleDayInfo } from '../utils/cycleEngine';
 import type {
   CoupleMeta,
@@ -32,6 +36,7 @@ import type {
   PartnerLocation,
   PartnerStatus,
   ScheduleItem,
+  SharedPetState,
   TodoItem,
   TogetherRoom,
   UserRole,
@@ -46,7 +51,7 @@ interface CuteWidgetsGridProps {
   onTogglePomo: () => void;
   onResetPomo: () => void;
   wellnessToday: DailyWellness;
-  secondsUntilWater: number;
+  waterDeadlineMs: number;
   waterReminderMinutes: number;
   onAddWater: () => void;
   onChangeWaterInterval: (mins: number) => void;
@@ -66,11 +71,14 @@ interface CuteWidgetsGridProps {
   locations: { nhi?: PartnerLocation; phuc?: PartnerLocation };
   togetherRoom: TogetherRoom;
   cycleHealth: CycleHealthData;
+  sharedPet?: SharedPetState;
+  liteMode?: boolean;
   onOpenStats: () => void;
   onOpenTogether: () => void;
   onOpenLocation: () => void;
   onOpenLove: () => void;
   onOpenHealth: (tab?: 'overview' | 'log') => void;
+  onOpenPet: () => void;
 }
 
 const MOODS = ['😊 Vui', '🔥 Cháy', '🥺 Mệt', '😴 Buồn ngủ', '🥰 Nhớ anh'];
@@ -88,7 +96,7 @@ function daysBetween(fromDateStr: string, toDateStr: string): number {
   return Math.round((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-export function CuteWidgetsGrid({
+export const CuteWidgetsGrid = memo(function CuteWidgetsGrid({
   role,
   pomoMode,
   secondsLeft,
@@ -97,7 +105,7 @@ export function CuteWidgetsGrid({
   onTogglePomo,
   onResetPomo,
   wellnessToday,
-  secondsUntilWater,
+  waterDeadlineMs,
   waterReminderMinutes,
   onAddWater,
   onChangeWaterInterval,
@@ -117,12 +125,19 @@ export function CuteWidgetsGrid({
   locations,
   togetherRoom,
   cycleHealth,
+  sharedPet,
+  liteMode = false,
   onOpenStats,
   onOpenTogether,
   onOpenLocation,
   onOpenLove,
   onOpenHealth,
+  onOpenPet,
 }: CuteWidgetsGridProps) {
+  const pet = sharedPet || createDefaultSharedPet();
+  const petStats = computeEffectivePetStats(pet);
+  const petLv = getPetLevelInfo(pet.xp, pet.adoptedAt);
+  const petMood = getPetMood(petStats);
   const today = todayKey();
   const cycleToday = getCycleDayInfo(today, cycleHealth.periods, cycleHealth.settings);
   const waterMlToday = cycleHealth.dailyLogs[today]?.waterMl ?? wellnessToday.waterCups * (cycleHealth.settings.waterCupMl || 250);
@@ -307,7 +322,7 @@ export function CuteWidgetsGrid({
               <div className="text-[11px] text-sky-800/85">
                 Nhắc sau:{' '}
                 <strong className="font-display text-sky-700">
-                  {formatMMSS(secondsUntilWater)}
+                  <LiveCountdown deadlineMs={waterDeadlineMs} format="mmss" />
                 </strong>
               </div>
               <div className="flex items-center gap-2">
@@ -772,7 +787,48 @@ export function CuteWidgetsGrid({
             </button>
           </div>
         </div>
+
+        {/* WIDGET 9: NUÔI THÚ CƯNG CHUNG (TAMAGOTCHI) */}
+        <div className="cute-card p-4 sm:p-5 md:col-span-2 lg:col-span-3 min-w-0 overflow-hidden bg-gradient-to-r from-amber-50/80 via-white to-pink-50/80 border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-14 h-14 rounded-2xl bg-white border-2 border-pink-100 flex items-center justify-center shrink-0 overflow-hidden">
+              <PetSprite
+                species={pet.species}
+                stage={petLv.stage.id}
+                level={petLv.level}
+                mood={petMood}
+                accessory={pet.equippedAccessory}
+                size="sm"
+                liteMode={liteMode}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-display font-bold text-sm sm:text-base text-rose-950 flex items-center gap-1.5">
+                  <PawPrint className="w-4 h-4 text-amber-500" />
+                  Thú cưng chung: {pet.name}
+                </span>
+                <span className="text-[11px] font-bold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">
+                  Lv.{petLv.level} • {petLv.stage.title}
+                </span>
+              </div>
+              <p className="text-xs text-rose-700/85 mt-0.5">
+                No {petStats.hunger}% • Vui {petStats.happiness}% • Sạch {petStats.hygiene}% • {pet.coins} xu sao
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenPet}
+            className="cute-btn inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-amber-400 to-pink-400 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer shrink-0"
+          >
+            <PawPrint className="w-3.5 h-3.5" />
+            Chăm bé ngay
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
     </section>
   );
-}
+});
