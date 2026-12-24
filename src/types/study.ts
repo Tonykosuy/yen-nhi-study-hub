@@ -98,7 +98,9 @@ export interface CheckInRecord {
   id: string;
   date: string; // YYYY-MM-DD
   timestamp: string;
-  photoDataUrl: string;
+  mode?: 'photo' | 'question';
+  photoDataUrl?: string;
+  question?: string;
   caption: string;
   subject?: string;
 }
@@ -456,14 +458,33 @@ export interface SyncOp {
   createdAt: string;
 }
 
+export interface EmailDigestSettings {
+  enabled: boolean;
+  recipients: string[];
+  morningHour: number;
+  eveningHour: number;
+  updatedAt?: string;
+}
+
+export interface EmailDigestStatus {
+  settings: EmailDigestSettings;
+  triggersInstalled: boolean;
+  triggerHours: number[];
+  lastMorningSent?: string;
+  lastEveningSent?: string;
+  scriptVersion?: string;
+}
+
 export interface SheetDiagnostics {
   ok: boolean;
   spreadsheetName?: string;
+  scriptVersion?: string;
   rev: number;
   channelRevs?: SyncChannelRevs;
   stats: Record<string, number>;
   serverTime: string;
   presence?: PartnerPresenceState;
+  emailStatus?: EmailDigestStatus;
   message?: string;
 }
 

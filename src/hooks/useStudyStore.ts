@@ -19,6 +19,7 @@ import {
   pullFullFromSheets,
   pushFullToSheets,
   pushOpsToSheets,
+  sendOpsBeacon,
   sendTypingSignal,
 } from '../services/sheetsSync';
 import { playChime } from '../utils/soundEffects';
@@ -486,22 +487,22 @@ function loadSheetsConfig(): SheetsSyncConfig {
         webAppUrl: DEFAULT_SHEETS_SYNC_URL,
         roomKey: DEFAULT_SHEETS_ROOM_KEY,
         autoSync: true,
-        pollIntervalMs: 3000,
+        pollIntervalMs: 2500,
       };
     }
     const parsed = JSON.parse(raw) as Partial<SheetsSyncConfig>;
     return {
-      webAppUrl: parsed.webAppUrl ?? DEFAULT_SHEETS_SYNC_URL,
+      webAppUrl: (parsed.webAppUrl || '').trim() || DEFAULT_SHEETS_SYNC_URL,
       roomKey: parsed.roomKey ?? DEFAULT_SHEETS_ROOM_KEY,
       autoSync: parsed.autoSync ?? true,
-      pollIntervalMs: parsed.pollIntervalMs ?? 3000,
+      pollIntervalMs: parsed.pollIntervalMs ?? 2500,
     };
   } catch {
     return {
       webAppUrl: DEFAULT_SHEETS_SYNC_URL,
       roomKey: DEFAULT_SHEETS_ROOM_KEY,
       autoSync: true,
-      pollIntervalMs: 3000,
+      pollIntervalMs: 2500,
     };
   }
 }
@@ -949,9 +950,14 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
   useEffect(() => {
     const isRealtimeView =
       activeView === 'chat' || activeView === 'together' || activeView === 'location';
-    const intervalMs = isRealtimeView ? 3000 : 6000;
+    const intervalMs = isRealtimeView ? 2500 : 4000;
 
     if (!isSheetsConfigValid(sheetsConfig)) return;
+
+    // Immediate sync whenever switching views so progress & chat are always fresh
+    if (didInitialSyncRef.current) {
+      void pollOnce();
+    }
 
     const timer = window.setInterval(() => {
       void pollOnce();
@@ -960,6 +966,13 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         void pollOnce();
+      } else if (document.visibilityState === 'hidden' && pendingOpsRef.current.length > 0) {
+        sendOpsBeacon(sheetsConfigRef.current, roleRef.current, pendingOpsRef.current, viewRef.current);
+      }
+    };
+    const onPageHide = () => {
+      if (pendingOpsRef.current.length > 0) {
+        sendOpsBeacon(sheetsConfigRef.current, roleRef.current, pendingOpsRef.current, viewRef.current);
       }
     };
     const onOnline = () => {
@@ -967,12 +980,14 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     };
 
     window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     window.addEventListener('online', onOnline);
 
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       window.removeEventListener('online', onOnline);
     };
@@ -997,7 +1012,7 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
       updater: (prev: AppData) => AppData,
       buildOps?: (next: AppData, prev: AppData) => SyncOp[],
       shouldBumpStreak = true,
-      flushDelay = 550
+      flushDelay = 350
     ) => {
       setData((prev) => {
         const rawNext = updater(prev);
@@ -1187,35 +1202,61 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
     [mutateData]
   );
 
-  // Check-ins & wellness
+  // Check-ins (flexible: photo OR random question answer!)
   const submitCheckIn = useCallback(
-    (photoDataUrl: string, caption: string, subject?: string) => {
+    (payload: {
+      mode: 'photo' | 'question';
+      photoDataUrl?: string;
+      question?: string;
+      caption: string;
+      subject?: string;
+    }) => {
       const now = new Date().toISOString();
       const date = todayKey();
       const id = `ci-${Date.now().toString(36)}`;
-      const finalCaption = caption.trim() || 'Em bé điểm danh vào bàn học rồi nè Phúc ơi 💖';
-      const checkIn = { id, date, timestamp: now, photoDataUrl, caption: finalCaption, subject };
+      const isPhoto = payload.mode === 'photo' && Boolean(payload.photoDataUrl);
+      const finalCaption =
+        payload.caption.trim() ||
+        (isPhoto
+          ? 'Em bé điểm danh vào bàn học rồi nè Phúc ơi 💖'
+          : 'Em đã sẵn sàng vào học thật chăm rồi nè Phúc ơi ✨');
+      const checkIn = {
+        id,
+        date,
+        timestamp: now,
+        mode: isPhoto ? ('photo' as const) : ('question' as const),
+        photoDataUrl: isPhoto ? payload.photoDataUrl : undefined,
+        question: !isPhoto ? payload.question : undefined,
+        caption: finalCaption,
+        subject: payload.subject,
+      };
+      const chatText = isPhoto
+        ? finalCaption
+        : `💬 Điểm danh hôm nay${payload.question ? ` (${payload.question})` : ''}: "${finalCaption}"${payload.subject ? ` • Môn: ${payload.subject}` : ''}`;
       const msg: ChatMessage = {
         id: `msg-${id}`,
         sender: 'nhi',
-        text: finalCaption,
-        photoDataUrl,
+        text: chatText,
+        photoDataUrl: isPhoto ? payload.photoDataUrl : undefined,
         isCheckIn: true,
         liked: false,
         timestamp: now,
       };
+      seenChatIdsRef.current.add(msg.id);
       mutateData(
         (prev) => ({
           ...prev,
           checkIns: [checkIn, ...prev.checkIns].slice(0, 30),
           chatMessages: [...prev.chatMessages, msg].slice(-250),
+          lovePoints: (prev.lovePoints || 0) + 10,
         }),
-        () => [
+        (next) => [
           makeOp('couple_upsert', { collection: 'checkIns', id, item: checkIn }, id),
           makeOp('chat_send', msg, msg.id),
+          makeOp('meta_patch', { lovePoints: next.lovePoints }),
         ],
         true,
-        250
+        150
       );
     },
     [mutateData]
@@ -2444,8 +2485,11 @@ export function useStudyStore(activeView: AppView = 'dashboard') {
   const todayCheckIn = data.checkIns.find((c) => c.date === today) || null;
 
   const photoTimestamps: number[] = [];
-  if (role === 'nhi' && data.checkIns[0]) {
-    photoTimestamps.push(new Date(data.checkIns[0].timestamp).getTime());
+  if (role === 'nhi') {
+    const latestPhotoCheckIn = data.checkIns.find((c) => Boolean(c.photoDataUrl));
+    if (latestPhotoCheckIn) {
+      photoTimestamps.push(new Date(latestPhotoCheckIn.timestamp).getTime());
+    }
   }
   for (const m of data.sharedMemories) {
     if (m.uploadedBy === role) photoTimestamps.push(new Date(m.timestamp).getTime());

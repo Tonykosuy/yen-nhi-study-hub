@@ -1,26 +1,26 @@
 /**
  * ============================================================================
- *  PHÚC & NHI STUDY HUB (v1.3.0) — GOOGLE SHEETS APPS SCRIPT REAL-TIME BACKEND
+ *  PHÚC & NHI STUDY HUB (v1.4.0) — GOOGLE SHEETS APPS SCRIPT REAL-TIME BACKEND
  * ============================================================================
- *  Hướng dẫn cài đặt nhanh (60 giây):
- *  1. Tạo 1 Google Sheet mới (ví dụ: "Phuc & Nhi Study Hub DB").
- *  2. Trên thanh menu: Tiện ích mở rộng (Extensions) → Apps Script.
- *  3. Xóa hết code mặc định, dán toàn bộ file này vào Code.gs → bấm Lưu (Ctrl+S).
- *  4. Chọn hàm `setupDatabase` ở thanh trên → bấm Chạy (Run) → cấp quyền 1 lần.
- *  5. Bấm Triển khai (Deploy) → Tùy chọn triển khai mới (New deployment):
- *       - Loại (Type): Ứng dụng web (Web app)
- *       - Thực thi dưới dạng (Execute as): Tôi (Me)
- *       - Người có quyền truy cập (Who has access): Bất kỳ ai (Anyone)
- *  6. Copy URL kết thúc bằng `/exec` → dán vào nút Đồng bộ trong web/app là xong!
- *
- *  Lưu ý:
- *  - Nếu dán vào Apps Script gắn liền với Google Sheet, cứ để SPREADSHEET_ID = ''.
- *  - Có thể đặt mật mã phòng ở ROOM_KEY (tùy chọn, để trống nếu không cần).
- *  - Toàn bộ ngày tháng & chuỗi Base64 đã được bảo vệ chống lỗi tự convert/50k ký tự.
+ *  Hướng dẫn cài đặt / cập nhật (60 giây):
+ *  1. Mở Google Sheet → Tiện ích mở rộng (Extensions) → Apps Script.
+ *  2. Xóa hết code mặc định, dán toàn bộ file này vào Code.gs → Lưu (Ctrl+S).
+ *  3. Chọn hàm `setupDatabase` ở thanh trên → bấm Chạy (Run) → cấp quyền 1 lần
+ *     (tạo 12 tab dữ liệu + tự cài 2 lịch gửi mail tự động 10:00 sáng & 20:00 tối!).
+ *  4. Bấm Triển khai (Deploy) → Tùy chọn triển khai mới (hoặc Quản lý → Chỉnh sửa →
+ *     Phiên bản mới / New version) → Web app → Execute as: Me → Who has access: Anyone.
+ *  5. Copy URL `/exec` dán vào web (v1.4.0 đã gắn sẵn URL mặc định cho mọi thiết bị!).
  */
 
+const SCRIPT_VERSION = '1.4.0';
+const APP_LIVE_URL = 'https://tonykosuy.github.io/yen-nhi-study-hub/';
 const SPREADSHEET_ID = '';
 const ROOM_KEY = '';
+const DEFAULT_DIGEST_RECIPIENTS = ['pn852007@gmail.com', 'vuhayennhi1502@gmail.com'];
+const DIGEST_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const MORNING_DIGEST_HOUR = 10;
+const EVENING_DIGEST_HOUR = 20;
+const ANNIVERSARY_DATE = '2026-11-16';
 const CHUNK_SIZE = 40000; // Dưới giới hạn 50.000 ký tự/ô của Google Sheets
 const MAX_CHAT_MESSAGES = 250;
 const MAX_CHECKINS = 30;
@@ -129,13 +129,26 @@ const SHEET_SCHEMAS = {
 function setupDatabase() {
   const ss = getSpreadsheet();
   ensureSheets(ss);
+  const metaMap = readMetaMap(ss);
+  if (!metaMap.emailSettings) {
+    setMetaKey(ss, metaMap, 'emailSettings', defaultEmailSettings(), new Date().toISOString());
+  }
+  let triggerResult = { ok: false, triggers: [] };
+  try {
+    triggerResult = installDailyEmailTriggers(getEmailSettings(metaMap));
+  } catch (err) {
+    triggerResult = { ok: false, error: String(err && err.message ? err.message : err), triggers: [] };
+  }
   const state = loadSyncState(ss, true);
   saveSyncStateCache(state);
   return {
     ok: true,
+    scriptVersion: SCRIPT_VERSION,
     spreadsheetName: ss.getName(),
     sheets: Object.keys(SHEET_SCHEMAS),
     rev: state.rev,
+    triggerResult: triggerResult,
+    emailStatus: getEmailStatus(metaMap),
   };
 }
 
@@ -189,11 +202,22 @@ function doGet(e) {
     if (action === 'ping') {
       return jsonOut({
         ok: true,
+        scriptVersion: SCRIPT_VERSION,
         spreadsheetName: ss.getName(),
         rev: state.rev,
         channelRevs: state.channelRevs,
         stats: collectStats(ss),
+        emailStatus: getEmailStatus(metaMap),
         presence: presence,
+        serverTime: new Date().toISOString(),
+      });
+    }
+
+    if (action === 'email_status') {
+      return jsonOut({
+        ok: true,
+        scriptVersion: SCRIPT_VERSION,
+        emailStatus: getEmailStatus(metaMap),
         serverTime: new Date().toISOString(),
       });
     }
@@ -323,6 +347,44 @@ function doPost(e) {
           rev: merged.state.rev,
           channelRevs: merged.state.channelRevs,
           presence: presence,
+          serverTime: new Date().toISOString(),
+        });
+      }
+
+      if (action === 'save_email_settings') {
+        const saved = saveEmailSettings(ss, metaMap, body.settings || {});
+        if (body.installTriggers) {
+          installDailyEmailTriggers(saved);
+        }
+        return jsonOut({
+          ok: true,
+          scriptVersion: SCRIPT_VERSION,
+          emailStatus: getEmailStatus(metaMap),
+          serverTime: new Date().toISOString(),
+        });
+      }
+
+      if (action === 'install_email_triggers') {
+        const tr = installDailyEmailTriggers(getEmailSettings(metaMap));
+        return jsonOut({
+          ok: tr.ok,
+          scriptVersion: SCRIPT_VERSION,
+          triggerResult: tr,
+          emailStatus: getEmailStatus(metaMap),
+          serverTime: new Date().toISOString(),
+        });
+      }
+
+      if (action === 'send_digest_now') {
+        const slot = body.slot === 'evening' ? 'evening' : 'morning';
+        const sent = sendDigestEmailNow(ss, metaMap, slot, true);
+        return jsonOut({
+          ok: sent.ok,
+          scriptVersion: SCRIPT_VERSION,
+          sentTo: sent.sentTo,
+          subject: sent.subject,
+          message: sent.message,
+          emailStatus: getEmailStatus(metaMap),
           serverTime: new Date().toISOString(),
         });
       }
@@ -1870,4 +1932,602 @@ function mergeAndPersistFull(ss, metaMap, state, incoming) {
   const nextState = bumpChannels(ss, metaMap, state, dirty);
   const fullMerged = readSelectedChannels(ss, metaMap, ALL_CHANNELS);
   return { state: nextState, data: fullMerged };
+}
+
+/* ==================== DAILY DIGEST EMAILS (10:00 & 20:00) ==================== */
+
+const EMAIL_MOOD_LABELS = {
+  calm: 'Bình tĩnh',
+  happy: 'Vui vẻ',
+  energetic: 'Mạnh mẽ',
+  frisky: 'Phấn chấn',
+  mood_swings: 'Thất thường',
+  irritated: 'Bực bội',
+  sad: 'Buồn',
+  anxious: 'Lo lắng',
+  depressed: 'Trầm cảm',
+  guilty: 'Cảm thấy có lỗi',
+  obsessive_thoughts: 'Suy nghĩ ám ảnh',
+  low_energy: 'Thiếu năng lượng',
+  apathetic: 'Lãnh đạm',
+  confused: 'Bối rối',
+  self_critical: 'Tự trách mình',
+};
+
+const EMAIL_SYMPTOM_LABELS = {
+  everything_fine: 'Mọi thứ đều ổn',
+  cramps: 'Chuột rút',
+  tender_breasts: 'Sưng đau ngực',
+  headache: 'Đau đầu',
+  acne: 'Mụn',
+  backache: 'Đau lưng',
+  fatigue: 'Mệt mỏi',
+  cravings: 'Thèm ăn',
+  insomnia: 'Mất ngủ',
+  abdominal_pain: 'Đau bụng',
+  vaginal_itching: 'Ngứa vùng kín',
+  vaginal_dryness: 'Khô hạn',
+};
+
+function defaultEmailSettings() {
+  return {
+    enabled: true,
+    recipients: DEFAULT_DIGEST_RECIPIENTS.slice(),
+    morningHour: MORNING_DIGEST_HOUR,
+    eveningHour: EVENING_DIGEST_HOUR,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeRecipients(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    list = raw.split(/[,;\s]+/);
+  }
+  const clean = [];
+  for (let i = 0; i < list.length; i++) {
+    const email = String(list[i] || '').trim().toLowerCase();
+    if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && clean.indexOf(email) === -1) {
+      clean.push(email);
+    }
+  }
+  return clean.length > 0 ? clean : DEFAULT_DIGEST_RECIPIENTS.slice();
+}
+
+function getEmailSettings(metaMap) {
+  const base = defaultEmailSettings();
+  if (!metaMap || !metaMap.emailSettings || !metaMap.emailSettings.value) return base;
+  const parsed = safeJsonParse(metaMap.emailSettings.value, null);
+  if (!parsed || typeof parsed !== 'object') return base;
+  return {
+    enabled: parsed.enabled !== false,
+    recipients: sanitizeRecipients(parsed.recipients),
+    morningHour: Math.min(23, Math.max(0, Number(parsed.morningHour !== undefined ? parsed.morningHour : MORNING_DIGEST_HOUR))),
+    eveningHour: Math.min(23, Math.max(0, Number(parsed.eveningHour !== undefined ? parsed.eveningHour : EVENING_DIGEST_HOUR))),
+    updatedAt: parsed.updatedAt || base.updatedAt,
+  };
+}
+
+function saveEmailSettings(ss, metaMap, incoming) {
+  const cur = getEmailSettings(metaMap);
+  const next = {
+    enabled: incoming.enabled !== undefined ? Boolean(incoming.enabled) : cur.enabled,
+    recipients: incoming.recipients !== undefined ? sanitizeRecipients(incoming.recipients) : cur.recipients,
+    morningHour:
+      incoming.morningHour !== undefined
+        ? Math.min(23, Math.max(0, Number(incoming.morningHour)))
+        : cur.morningHour,
+    eveningHour:
+      incoming.eveningHour !== undefined
+        ? Math.min(23, Math.max(0, Number(incoming.eveningHour)))
+        : cur.eveningHour,
+    updatedAt: new Date().toISOString(),
+  };
+  setMetaKey(ss, metaMap, 'emailSettings', next, next.updatedAt);
+  return next;
+}
+
+function getEmailStatus(metaMap) {
+  const settings = getEmailSettings(metaMap);
+  let triggersInstalled = false;
+  const triggerHours = [];
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    let hasMorning = false;
+    let hasEvening = false;
+    for (let i = 0; i < triggers.length; i++) {
+      const fn = triggers[i].getHandlerFunction();
+      if (fn === 'sendMorningDigest') {
+        hasMorning = true;
+        triggerHours.push(settings.morningHour);
+      } else if (fn === 'sendEveningDigest') {
+        hasEvening = true;
+        triggerHours.push(settings.eveningHour);
+      }
+    }
+    triggersInstalled = hasMorning && hasEvening;
+  } catch (err) {
+    triggersInstalled = false;
+  }
+  return {
+    settings: settings,
+    triggersInstalled: triggersInstalled,
+    triggerHours: triggerHours,
+    lastMorningSent: metaMap && metaMap.lastMorningSent ? normStr(metaMap.lastMorningSent.value) : '',
+    lastEveningSent: metaMap && metaMap.lastEveningSent ? normStr(metaMap.lastEveningSent.value) : '',
+    scriptVersion: SCRIPT_VERSION,
+  };
+}
+
+function installDailyEmailTriggers(settingsOpt) {
+  const settings = settingsOpt || defaultEmailSettings();
+  const morningHour = Math.min(23, Math.max(0, Number(settings.morningHour !== undefined ? settings.morningHour : MORNING_DIGEST_HOUR)));
+  const eveningHour = Math.min(23, Math.max(0, Number(settings.eveningHour !== undefined ? settings.eveningHour : EVENING_DIGEST_HOUR)));
+
+  const existing = ScriptApp.getProjectTriggers();
+  for (let i = 0; i < existing.length; i++) {
+    const fn = existing[i].getHandlerFunction();
+    if (fn === 'sendMorningDigest' || fn === 'sendEveningDigest') {
+      ScriptApp.deleteTrigger(existing[i]);
+    }
+  }
+
+  ScriptApp.newTrigger('sendMorningDigest')
+    .timeBased()
+    .everyDays(1)
+    .atHour(morningHour)
+    .nearMinute(0)
+    .inTimezone(DIGEST_TIMEZONE)
+    .create();
+
+  ScriptApp.newTrigger('sendEveningDigest')
+    .timeBased()
+    .everyDays(1)
+    .atHour(eveningHour)
+    .nearMinute(0)
+    .inTimezone(DIGEST_TIMEZONE)
+    .create();
+
+  return { ok: true, triggers: [morningHour, eveningHour] };
+}
+
+function sendMorningDigest() {
+  const ss = getSpreadsheet();
+  ensureSheets(ss);
+  const metaMap = readMetaMap(ss);
+  return sendDigestEmailNow(ss, metaMap, 'morning', false);
+}
+
+function sendEveningDigest() {
+  const ss = getSpreadsheet();
+  ensureSheets(ss);
+  const metaMap = readMetaMap(ss);
+  return sendDigestEmailNow(ss, metaMap, 'evening', false);
+}
+
+function escapeHtml(raw) {
+  return String(raw === null || raw === undefined ? '' : raw)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function dateDiffDays(fromDateStr, toDateStr) {
+  const a = new Date(fromDateStr + 'T12:00:00Z').getTime();
+  const b = new Date(toDateStr + 'T12:00:00Z').getTime();
+  if (!isFinite(a) || !isFinite(b)) return 0;
+  return Math.round((b - a) / 86400000);
+}
+
+function formatLitersForEmail(ml) {
+  const val = Math.max(0, Number(ml || 0)) / 1000;
+  if (val === 0) return '0';
+  return String(Math.round(val * 100) / 100).replace('.', ',');
+}
+
+function formatShortViDate(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? m[3] + '/' + m[2] : String(dateStr || '');
+}
+
+function computeCycleSummaryForEmail(periods, settings, todayStr) {
+  const valid = (periods || [])
+    .filter(function (p) {
+      return p && /^\d{4}-\d{2}-\d{2}$/.test(p.startDate);
+    })
+    .sort(function (a, b) {
+      return a.startDate.localeCompare(b.startDate);
+    });
+  if (valid.length === 0) return null;
+
+  const fallbackCycle = Math.min(45, Math.max(21, Number(settings.defaultCycleLength || 28)));
+  const fallbackPeriod = Math.min(10, Math.max(2, Number(settings.defaultPeriodLength || 5)));
+  const cycleLens = [];
+  for (let i = 0; i < valid.length - 1; i++) {
+    const gap = dateDiffDays(valid[i].startDate, valid[i + 1].startDate);
+    if (gap >= 15 && gap <= 60) cycleLens.push(gap);
+  }
+  const avgCycle =
+    cycleLens.length > 0
+      ? Math.round(
+          cycleLens.reduce(function (s, n) {
+            return s + n;
+          }, 0) / cycleLens.length
+        )
+      : fallbackCycle;
+
+  const latest = valid[valid.length - 1];
+  const sinceStart = dateDiffDays(latest.startDate, todayStr);
+  if (sinceStart < 0) return null;
+  const cycleDay = sinceStart + 1;
+  const inPeriod = latest.endDate
+    ? todayStr >= latest.startDate && todayStr <= latest.endDate
+    : sinceStart < fallbackPeriod;
+  const daysUntilNext = avgCycle - sinceStart;
+  const ovOffset = Math.max(8, avgCycle - 14);
+  const dToOv = cycleDay - ovOffset;
+
+  let phaseLabel = 'Pha hoàng thể 🌙';
+  let careHint = 'Giai đoạn dễ nhạy cảm/thèm ăn nhẹ — nhớ ngủ sớm và quan tâm nhau dịu dàng nhé!';
+  if (inPeriod) {
+    phaseLabel = 'Đang trong kỳ kinh 🩸';
+    careHint = 'Chườm ấm bụng dưới, uống nước ấm/trà gừng và ưu tiên nghỉ ngơi nhẹ nhàng nha!';
+  } else if (dToOv >= -5 && dToOv <= 1) {
+    phaseLabel = 'Cửa sổ rụng trứng ✨';
+    careHint = 'Năng lượng rạng rỡ nhất chu kỳ — uống đủ nước và lưu ý an toàn nhé!';
+  } else if (cycleDay < ovOffset - 5) {
+    phaseLabel = 'Pha nang trứng 🌱';
+    careHint = 'Tinh thần tươi tỉnh và tập trung cao — rất hợp chinh phục các bài khó!';
+  }
+
+  return {
+    cycleDay: cycleDay,
+    avgCycle: avgCycle,
+    inPeriod: inPeriod,
+    daysUntilNext: daysUntilNext,
+    isLate: !inPeriod && daysUntilNext <= 0,
+    lateDays: !inPeriod && daysUntilNext <= 0 ? Math.abs(daysUntilNext) + 1 : 0,
+    phaseLabel: phaseLabel,
+    careHint: careHint,
+  };
+}
+
+function buildDigestEmail(ss, metaMap, slot) {
+  const isMorning = slot !== 'evening';
+  const now = new Date();
+  const todayStr = Utilities.formatDate(now, DIGEST_TIMEZONE, 'yyyy-MM-dd');
+  const todayPretty = Utilities.formatDate(now, DIGEST_TIMEZONE, 'dd/MM/yyyy');
+  const jsDay = Number(Utilities.formatDate(now, DIGEST_TIMEZONE, 'u')); // 1 = Mon .. 7 = Sun
+
+  const streak = metaMap.streak ? safeJsonParse(metaMap.streak.value, { current: 1, best: 1 }) : { current: 1, best: 1 };
+  const lovePoints = metaMap.lovePoints ? Number(metaMap.lovePoints.value || 120) : 120;
+  const loveLevel = Math.floor(lovePoints / 100) + 1;
+  const coupleMeta = metaMap.coupleMeta ? safeJsonParse(metaMap.coupleMeta.value, {}) : {};
+  const partnerStatuses = metaMap.partnerStatuses ? safeJsonParse(metaMap.partnerStatuses.value, {}) : {};
+  const annivDate = coupleMeta.anniversaryDate || ANNIVERSARY_DATE;
+  const daysTogether = Math.max(1, dateDiffDays(annivDate, todayStr) + 1);
+  const dailyGoalMinutes = Number(coupleMeta.dailyGoalMinutes || 60);
+
+  const cycleSettings = metaMap.cycleSettings
+    ? safeJsonParse(metaMap.cycleSettings.value, { defaultCycleLength: 28, defaultPeriodLength: 5, waterGoalMl: 2250, waterCupMl: 250, shareCyclePhase: true, shareMoodSymptoms: true, periodAlertDaysBefore: 2 })
+    : { defaultCycleLength: 28, defaultPeriodLength: 5, waterGoalMl: 2250, waterCupMl: 250, shareCyclePhase: true, shareMoodSymptoms: true, periodAlertDaysBefore: 2 };
+
+  const progressMap = readProgress(ss);
+  const sw = readStudyLogsAndWellness(ss);
+  const todayLog = sw.studyLogs[todayStr] || { minutes: 0, pomodoroCount: 0 };
+  const todayWell = sw.wellness[todayStr] || { waterCups: 0, waterGoal: 9 };
+  const schedules = readSchedule(ss);
+  const todos = readTodos(ss);
+  const chatAll = readChat(ss, {});
+  const couple = readCouple(ss, {});
+  const periods = readCyclePeriods(ss);
+  const healthLogs = readHealthLogs(ss);
+  const reminders = readHealthReminders(ss);
+
+  // Study mastery summary
+  let totalMasteredQ = 0;
+  let totalAttempts = 0;
+  Object.keys(progressMap).forEach(function (packId) {
+    const p = progressMap[packId];
+    totalMasteredQ += (p.masteredQuestionIds || []).length;
+    totalAttempts += (p.attempts || []).length;
+  });
+
+  // Schedule for today
+  const todaySchedule = schedules.filter(function (s) {
+    return Number(s.dayOfWeek) === 0 || Number(s.dayOfWeek) === jsDay;
+  });
+  const doneScheduleCount = todaySchedule.filter(function (s) {
+    return (s.doneDates || []).indexOf(todayStr) !== -1;
+  }).length;
+
+  // Pending todos
+  const openTodos = todos.filter(function (t) {
+    return !t.done;
+  });
+  const doneTodosCount = todos.length - openTodos.length;
+
+  // Check-in today
+  const todayCheckIn = (couple.checkIns || []).find
+    ? (couple.checkIns || []).find(function (c) {
+        return c.date === todayStr;
+      })
+    : (couple.checkIns || []).filter(function (c) {
+        return c.date === todayStr;
+      })[0];
+
+  // Chat today (no raw base64)
+  const todayChats = (chatAll || []).filter(function (m) {
+    return normDateCell(m.timestamp) === todayStr || String(m.timestamp || '').indexOf(todayStr) === 0;
+  });
+  const recentChats = (chatAll || []).slice(-3);
+
+  // Love pokes today
+  const todayPokes = (couple.lovePokes || []).filter(function (p) {
+    return String(p.timestamp || '').indexOf(todayStr) === 0;
+  });
+
+  // Daily question status
+  const todayAnswer = (couple.dailyAnswers || {})[todayStr];
+  const unusedCoupons = (couple.coupons || []).filter(function (c) {
+    return !c.redeemed;
+  }).length;
+
+  // Upcoming countdown
+  const countdowns = Array.isArray(coupleMeta.countdowns) ? coupleMeta.countdowns : [];
+  const nextCd = countdowns
+    .map(function (c) {
+      return { title: c.title, emoji: c.emoji || '💖', left: dateDiffDays(todayStr, c.targetDate) };
+    })
+    .filter(function (c) {
+      return c.left >= 0;
+    })
+    .sort(function (a, b) {
+      return a.left - b.left;
+    })[0];
+
+  // Privacy-safe Health summary (NEVER includes sexActivities, libido, discharge, ocStatus, note!)
+  const todayHealth = healthLogs[todayStr] || {};
+  const waterGoalMl = Number(cycleSettings.waterGoalMl || 2250);
+  const waterMl =
+    todayHealth.waterMl !== undefined
+      ? Number(todayHealth.waterMl)
+      : Number(todayWell.waterCups || 0) * Number(cycleSettings.waterCupMl || 250);
+  const cycleSummary =
+    cycleSettings.shareCyclePhase !== false ? computeCycleSummaryForEmail(periods, cycleSettings, todayStr) : null;
+  const moodList =
+    cycleSettings.shareMoodSymptoms !== false && Array.isArray(todayHealth.moods)
+      ? todayHealth.moods.map(function (id) {
+          return EMAIL_MOOD_LABELS[id] || id;
+        })
+      : [];
+  const symptomList =
+    cycleSettings.shareMoodSymptoms !== false && Array.isArray(todayHealth.symptoms)
+      ? todayHealth.symptoms.map(function (id) {
+          return EMAIL_SYMPTOM_LABELS[id] || id;
+        })
+      : [];
+  const activeReminders = (reminders || []).filter(function (r) {
+    return r.enabled;
+  });
+
+  const slotEmoji = isMorning ? '☀️' : '🌙';
+  const slotTitle = isMorning ? 'Bản Tin Buổi Sáng 10:00' : 'Tổng Kết Buổi Tối 20:00';
+  const slotGreeting = isMorning
+    ? 'Chào buổi sáng hai đứa đáng yêu! Chúc Vũ Hà Yến Nhi & Phúc một ngày học tập thật sung sức và luôn giữ nụ cười trên môi nhé 💖'
+    : 'Chào buổi tối ấm áp! Cùng nhìn lại một ngày cố gắng của Phúc & Yến Nhi, nghỉ ngơi sớm và đừng quên nhắn lời chúc ngủ ngon nha 🌙';
+
+  const subject = isMorning
+    ? '☀️ [Phúc & Nhi] Bản tin sáng 10:00 (' + todayPretty + ') — Ngày ' + daysTogether + ' yêu nhau'
+    : '🌙 [Phúc & Nhi] Tổng kết tối 20:00 (' + todayPretty + ') — ' + todayLog.minutes + 'p học • ' + formatLitersForEmail(waterMl) + 'L nước';
+
+  // Build HTML sections cleanly
+  let checkInHtml = '';
+  if (todayCheckIn) {
+    const modeLabel = todayCheckIn.photoDataUrl ? '📸 Đã gửi ảnh check-in' : '💬 Đã trả lời câu hỏi điểm danh';
+    checkInHtml =
+      '<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:10px 12px;margin-top:8px;font-size:13px;color:#065f46;">' +
+      '<strong>' + modeLabel + '</strong>: “' + escapeHtml(todayCheckIn.caption || '') + '”' +
+      (todayCheckIn.question ? '<br/><span style="font-size:11px;color:#047857;">Câu hỏi: ' + escapeHtml(todayCheckIn.question) + '</span>' : '') +
+      '</div>';
+  } else {
+    checkInHtml =
+      '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;margin-top:8px;font-size:13px;color:#92400e;">' +
+      '🥺 Hôm nay Nhi chưa điểm danh — mở app trả lời 1 câu hỏi nhỏ hoặc gửi ảnh check-in nhé!' +
+      '</div>';
+  }
+
+  let scheduleHtml = '';
+  if (todaySchedule.length === 0) {
+    scheduleHtml = '<p style="margin:6px 0 0;font-size:13px;color:#9f1239;">Chưa có lịch học cố định hôm nay.</p>';
+  } else {
+    scheduleHtml = '<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;color:#4c1d35;">';
+    todaySchedule.slice(0, 6).forEach(function (s) {
+      const done = (s.doneDates || []).indexOf(todayStr) !== -1;
+      scheduleHtml +=
+        '<li style="margin:4px 0;">' +
+        (done ? '✅ ' : '⬜ ') +
+        '<strong>' + escapeHtml(s.time || '') + '</strong> — ' + escapeHtml(s.title || '') +
+        '</li>';
+    });
+    scheduleHtml += '</ul>';
+  }
+
+  let todosHtml = '';
+  if (openTodos.length === 0) {
+    todosHtml = '<p style="margin:6px 0 0;font-size:13px;color:#047857;">🎉 Tuyệt vời! Không còn việc nào tồn đọng!</p>';
+  } else {
+    todosHtml = '<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;color:#4c1d35;">';
+    openTodos.slice(0, 6).forEach(function (t) {
+      const prio = t.priority === 'high' ? '🔴 ' : t.priority === 'low' ? '🟢 ' : '🟡 ';
+      todosHtml += '<li style="margin:4px 0;">' + prio + escapeHtml(t.title || '') + '</li>';
+    });
+    if (openTodos.length > 6) {
+      todosHtml += '<li style="margin:4px 0;color:#9f7a8b;">...và ' + (openTodos.length - 6) + ' việc khác trên app</li>';
+    }
+    todosHtml += '</ul>';
+  }
+
+  let chatHtml = '';
+  if (recentChats.length === 0) {
+    chatHtml = '<p style="margin:6px 0 0;font-size:13px;color:#9f7a8b;">Chưa có tin nhắn nào hôm nay.</p>';
+  } else {
+    recentChats.forEach(function (m) {
+      const who = m.sender === 'phuc' ? 'Phúc 💙' : 'Nhi 💖';
+      const content = m.text
+        ? escapeHtml(m.text) + (m.photoDataUrl ? ' (kèm ảnh 📸)' : '')
+        : m.photoDataUrl
+          ? '📸 [Đã gửi ảnh]'
+          : m.stickerKey
+            ? '✨ [Sticker ' + escapeHtml(m.stickerKey) + ']'
+            : '...';
+      chatHtml +=
+        '<div style="background:#fff5f7;border-radius:10px;padding:7px 10px;margin-top:6px;font-size:12.5px;color:#4c1d35;">' +
+        '<strong>' + who + ':</strong> ' + content +
+        '</div>';
+    });
+  }
+
+  let healthHtml = '';
+  if (cycleSummary) {
+    const alertBadge = cycleSummary.inPeriod
+      ? ' <span style="background:#ffe4e6;color:#be123c;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:bold;">Cần giữ ấm 🫖</span>'
+      : cycleSummary.isLate
+        ? ' <span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:bold;">Trễ kỳ ' + cycleSummary.lateDays + ' ngày</span>'
+        : cycleSummary.daysUntilNext <= Number(cycleSettings.periodAlertDaysBefore || 2)
+          ? ' <span style="background:#ffe4e6;color:#be123c;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:bold;">Sắp tới kỳ (' + cycleSummary.daysUntilNext + ' ngày)</span>'
+          : '';
+    healthHtml +=
+      '<div style="font-size:13px;color:#4c1d35;margin-bottom:6px;">' +
+      '<strong>Ngày chu kỳ ' + cycleSummary.cycleDay + '</strong> • ' + escapeHtml(cycleSummary.phaseLabel) + alertBadge +
+      '<div style="font-size:12px;color:#831843;margin-top:3px;">💡 ' + escapeHtml(cycleSummary.careHint) + '</div>' +
+      '</div>';
+  }
+  healthHtml +=
+    '<div style="font-size:13px;color:#0369a1;margin-bottom:4px;">' +
+    '💧 <strong>Nước hôm nay:</strong> ' + formatLitersForEmail(waterMl) + ' / ' + formatLitersForEmail(waterGoalMl) + ' L' +
+    '</div>';
+  if (moodList.length > 0) {
+    healthHtml += '<div style="font-size:12.5px;color:#92400e;margin-bottom:4px;">😊 <strong>Tâm trạng:</strong> ' + escapeHtml(moodList.join(', ')) + '</div>';
+  }
+  if (symptomList.length > 0) {
+    healthHtml += '<div style="font-size:12.5px;color:#6b21a8;margin-bottom:4px;">🩺 <strong>Triệu chứng:</strong> ' + escapeHtml(symptomList.join(', ')) + '</div>';
+  }
+  if (activeReminders.length > 0) {
+    const remTexts = activeReminders.slice(0, 4).map(function (r) {
+      const safeLabel = r.type === 'oc' ? 'Uống thuốc hằng ngày' : r.label || 'Lời nhắc sức khỏe';
+      return r.time + ' — ' + safeLabel;
+    });
+    healthHtml += '<div style="font-size:12px;color:#334155;margin-top:4px;">⏰ <strong>Lời nhắc đang bật:</strong> ' + escapeHtml(remTexts.join(' • ')) + '</div>';
+  }
+
+  const nhiStatusText = partnerStatuses.nhi ? (partnerStatuses.nhi.mood || '') + ' — ' + (partnerStatuses.nhi.statusText || '') : 'Chưa cập nhật';
+  const phucStatusText = partnerStatuses.phuc ? (partnerStatuses.phuc.mood || '') + ' — ' + (partnerStatuses.phuc.statusText || '') : 'Chưa cập nhật';
+
+  const htmlBody =
+    '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/></head>' +
+    '<body style="margin:0;padding:18px;background:#fff7f9;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Arial,sans-serif;color:#3f2d38;">' +
+    '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:2px solid #fbcfe8;border-radius:24px;overflow:hidden;box-shadow:0 8px 24px rgba(236,72,153,0.12);">' +
+    // Header
+    '<div style="background:linear-gradient(135deg,#f472b6,#fb7185,#a78bfa);padding:24px 22px;color:#ffffff;text-align:center;">' +
+    '<div style="font-size:12px;font-weight:700;letter-spacing:0.6px;opacity:0.95;text-transform:uppercase;">' + slotEmoji + ' Phúc &amp; Nhi Study Hub • ' + todayPretty + '</div>' +
+    '<h1 style="margin:8px 0 6px;font-size:22px;line-height:1.25;">' + slotTitle + '</h1>' +
+    '<p style="margin:0;font-size:13px;line-height:1.5;opacity:0.95;">' + slotGreeting + '</p>' +
+    '<div style="margin-top:14px;display:inline-block;background:rgba(255,255,255,0.22);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:700;">' +
+    '💞 Ngày thứ ' + daysTogether + ' bên nhau • Lv.' + loveLevel + ' (' + lovePoints + ' điểm yêu)' +
+    '</div></div>' +
+    // Body
+    '<div style="padding:20px 22px;">' +
+    // Card 1: Study & Work
+    '<div style="background:#fdf4ff;border:1.5px solid #f0abfc;border-radius:18px;padding:15px 16px;margin-bottom:14px;">' +
+    '<h2 style="margin:0 0 8px;font-size:15px;color:#701a75;">📚 Học Tập &amp; Làm Việc Hôm Nay</h2>' +
+    '<div style="font-size:13px;color:#4c1d35;line-height:1.6;">' +
+    '🔥 Chuỗi học (Streak): <strong>' + (streak.current || 1) + ' ngày</strong> (Kỷ lục: ' + (streak.best || 1) + ' ngày)<br/>' +
+    '⏱️ Thời gian học: <strong>' + todayLog.minutes + ' / ' + dailyGoalMinutes + ' phút</strong> • 🍅 ' + todayLog.pomodoroCount + ' phiên Pomodoro<br/>' +
+    '🏆 Trắc nghiệm đã chinh phục: <strong>' + totalMasteredQ + ' câu</strong> (' + totalAttempts + ' lượt làm bài)<br/>' +
+    '📅 Lịch hôm nay: <strong>' + doneScheduleCount + '/' + todaySchedule.length + ' xong</strong> • Todo xong: <strong>' + doneTodosCount + '/' + todos.length + '</strong>' +
+    '</div>' +
+    scheduleHtml +
+    '<div style="margin-top:10px;font-size:12.5px;font-weight:700;color:#86198f;">Việc cần nhớ:</div>' +
+    todosHtml +
+    '</div>' +
+    // Card 2: Check-in, Chat & Couple
+    '<div style="background:#fff1f2;border:1.5px solid #fecdd3;border-radius:18px;padding:15px 16px;margin-bottom:14px;">' +
+    '<h2 style="margin:0 0 8px;font-size:15px;color:#9f1239;">💌 Hoạt Động &amp; Nhắn Tin 2 Đứa</h2>' +
+    '<div style="font-size:12.5px;color:#4c1d35;line-height:1.55;">' +
+    '💖 <strong>Nhi:</strong> ' + escapeHtml(nhiStatusText) + '<br/>' +
+    '💙 <strong>Phúc:</strong> ' + escapeHtml(phucStatusText) + '<br/>' +
+    '💬 Tin nhắn hôm nay: <strong>' + todayChats.length + '</strong> • Chọc yêu hôm nay: <strong>' + todayPokes.length + '</strong> • Phiếu quà chưa dùng: <strong>' + unusedCoupons + '</strong>' +
+    (todayAnswer ? '<br/>❓ Câu hỏi cặp đôi hôm nay: Nhi ' + (todayAnswer.nhi ? '✅' : '⏳') + ' • Phúc ' + (todayAnswer.phuc ? '✅' : '⏳') : '') +
+    (nextCd ? '<br/>' + escapeHtml(nextCd.emoji) + ' Sắp tới: <strong>' + escapeHtml(nextCd.title) + '</strong> (còn ' + nextCd.left + ' ngày)' : '') +
+    '</div>' +
+    checkInHtml +
+    chatHtml +
+    '</div>' +
+    // Card 3: Health & Cycle (Privacy-safe)
+    '<div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:18px;padding:15px 16px;margin-bottom:18px;">' +
+    '<h2 style="margin:0 0 8px;font-size:15px;color:#0c4a6e;">🩺 Chu Kỳ &amp; Sức Khỏe (An toàn riêng tư)</h2>' +
+    healthHtml +
+    '</div>' +
+    // CTA
+    '<div style="text-align:center;margin:20px 0 8px;">' +
+    '<a href="' + APP_LIVE_URL + '" style="display:inline-block;background:linear-gradient(135deg,#ec4899,#f43f5e);color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">' +
+    '💖 Mở Góc Học Tập &amp; Nhắn Tin Ngay' +
+    '</a></div>' +
+    '<p style="margin:14px 0 0;text-align:center;font-size:11px;color:#9f7a8b;line-height:1.5;">' +
+    'Email tự động lúc 10:00 sáng &amp; 20:00 tối mỗi ngày (giờ Việt Nam) từ Google Sheets Apps Script v' + SCRIPT_VERSION + '.<br/>' +
+    'Các mục nhạy cảm cá nhân luôn được giữ kín, không bao giờ đính kèm trong email.' +
+    '</p>' +
+    '</div></div></body></html>';
+
+  const textBody = [
+    slotEmoji + ' Phúc & Nhi Study Hub — ' + slotTitle + ' (' + todayPretty + ')',
+    'Ngày thứ ' + daysTogether + ' bên nhau | Lv.' + loveLevel + ' (' + lovePoints + ' điểm)',
+    '--- HỌC TẬP ---',
+    'Streak: ' + (streak.current || 1) + ' ngày | Phút học: ' + todayLog.minutes + '/' + dailyGoalMinutes + 'p | Pomodoro: ' + todayLog.pomodoroCount,
+    'Câu đã chinh phục: ' + totalMasteredQ + ' | Lịch xong: ' + doneScheduleCount + '/' + todaySchedule.length + ' | Todo tồn: ' + openTodos.length,
+    '--- NHẮN TIN & ĐIỂM DANH ---',
+    'Check-in: ' + (todayCheckIn ? todayCheckIn.caption : 'Chưa điểm danh'),
+    'Tin nhắn hôm nay: ' + todayChats.length + ' | Chọc yêu: ' + todayPokes.length,
+    '--- SỨC KHỎE ---',
+    'Nước: ' + formatLitersForEmail(waterMl) + ' / ' + formatLitersForEmail(waterGoalMl) + ' L',
+    cycleSummary ? 'Chu kỳ: Ngày ' + cycleSummary.cycleDay + ' - ' + cycleSummary.phaseLabel : 'Chu kỳ: Chưa ghi nhận',
+    'Mở app: ' + APP_LIVE_URL,
+  ].join('\n');
+
+  return { subject: subject, htmlBody: htmlBody, body: textBody, todayStr: todayStr };
+}
+
+function sendDigestEmailNow(ss, metaMap, slot, forceSend) {
+  const settings = getEmailSettings(metaMap);
+  if (!forceSend && !settings.enabled) {
+    return { ok: false, message: 'Email tổng hợp tự động đang tắt.' };
+  }
+  const todayStr = Utilities.formatDate(new Date(), DIGEST_TIMEZONE, 'yyyy-MM-dd');
+  const sentKey = slot === 'evening' ? 'lastEveningSent' : 'lastMorningSent';
+  const lastSent = metaMap[sentKey] ? normStr(metaMap[sentKey].value) : '';
+  if (!forceSend && lastSent === todayStr) {
+    return { ok: true, skipped: true, message: 'Đã gửi bản tin ' + slot + ' hôm nay rồi.' };
+  }
+
+  const recipients = sanitizeRecipients(settings.recipients);
+  const digest = buildDigestEmail(ss, metaMap, slot);
+  MailApp.sendEmail({
+    to: recipients.join(','),
+    subject: digest.subject,
+    htmlBody: digest.htmlBody,
+    body: digest.body,
+    name: 'Phúc & Nhi Study Hub 💖',
+  });
+  setMetaKey(ss, metaMap, sentKey, todayStr, new Date().toISOString());
+  return {
+    ok: true,
+    sentTo: recipients,
+    subject: digest.subject,
+    message: 'Đã gửi email ' + (slot === 'evening' ? '20:00 tối' : '10:00 sáng') + ' tới ' + recipients.join(', ') + '!',
+  };
 }

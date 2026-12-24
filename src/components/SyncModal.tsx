@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
+  Bell,
   Check,
   ClipboardCopy,
   Cloud,
@@ -8,22 +9,31 @@ import {
   ExternalLink,
   Link2,
   Loader2,
+  Mail,
   QrCode,
   RefreshCw,
+  RotateCcw,
+  Send,
   ShieldCheck,
   Upload,
   X,
   Zap,
 } from 'lucide-react';
+import { DEFAULT_DIGEST_RECIPIENTS, DEFAULT_SHEETS_SYNC_URL } from '../config/syncDefaults';
 import { APPS_SCRIPT_CODE_GS } from '../data/appsScriptTemplate';
 import {
   buildMagicInviteUrl,
   decodeSheetsConnectCode,
   encodeSheetsConnectCode,
+  getEmailDigestStatus,
+  installEmailTriggersOnSheets,
   isSheetsConfigValid,
   pingSheets,
+  saveEmailDigestSettings,
+  sendDigestNowOnSheets,
 } from '../services/sheetsSync';
 import type {
+  EmailDigestStatus,
   GitHubSyncConfig,
   PartnerPresenceState,
   SheetDiagnostics,
@@ -53,7 +63,7 @@ interface SyncModalProps {
   onImportJson: (raw: string) => { ok: boolean; message: string };
 }
 
-type TabKey = 'live' | 'invite' | 'script' | 'backup';
+type TabKey = 'live' | 'email' | 'invite' | 'script' | 'backup';
 
 export function SyncModal({
   open,
@@ -84,6 +94,15 @@ export function SyncModal({
   const [quickInput, setQuickInput] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+
+  // Email Digest state
+  const [emailStatus, setEmailStatus] = useState<EmailDigestStatus | null>(null);
+  const [emailWarning, setEmailWarning] = useState<string | null>(null);
+  const [emailEnabled, setEmailEnabled] = useState(true);
+  const [recipientsInput, setRecipientsInput] = useState(DEFAULT_DIGEST_RECIPIENTS.join(', '));
+  const [morningHour, setMorningHour] = useState(10);
+  const [eveningHour, setEveningHour] = useState(20);
+
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -93,6 +112,23 @@ export function SyncModal({
       setFeedback(null);
     }
   }, [open, sheetsConfig, legacyGithubConfig]);
+
+  useEffect(() => {
+    if (!open || tab !== 'email' || !isSheetsConfigValid(draft)) return;
+    setEmailWarning(null);
+    void getEmailDigestStatus(draft).then((res) => {
+      if (res.ok && res.emailStatus) {
+        setEmailStatus(res.emailStatus);
+        setEmailEnabled(res.emailStatus.settings.enabled);
+        setRecipientsInput(res.emailStatus.settings.recipients.join(', '));
+        setMorningHour(res.emailStatus.settings.morningHour ?? 10);
+        setEveningHour(res.emailStatus.settings.eveningHour ?? 20);
+      } else {
+        setEmailStatus(null);
+        setEmailWarning(res.message || 'Chưa tải được trạng thái Email 10h & 20h.');
+      }
+    });
+  }, [open, tab, draft]);
 
   useEffect(() => {
     if (!open || tab !== 'invite' || !isSheetsConfigValid(draft)) {
@@ -131,6 +167,11 @@ export function SyncModal({
     setFeedback(null);
     const res = await pingSheets(draft, role);
     setDiag(res);
+    if (res.emailStatus) {
+      setEmailStatus(res.emailStatus);
+      setEmailEnabled(res.emailStatus.settings.enabled);
+      setRecipientsInput(res.emailStatus.settings.recipients.join(', '));
+    }
     setFeedback({ ok: res.ok, text: res.message || (res.ok ? 'Kết nối tốt!' : 'Lỗi kết nối.') });
     if (res.ok) onSaveSheetsConfig(draft);
     setBusy(false);
@@ -151,6 +192,49 @@ export function SyncModal({
     onSaveSheetsConfig(draft);
     const res = await onPushFull(draft);
     setFeedback({ ok: res.ok, text: res.message });
+    setBusy(false);
+  };
+
+  const handleSaveEmail = async (installTriggers: boolean) => {
+    setBusy(true);
+    setFeedback(null);
+    const recipients = recipientsInput
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const res = await saveEmailDigestSettings(
+      draft,
+      { enabled: emailEnabled, recipients, morningHour, eveningHour },
+      installTriggers
+    );
+    if (res.ok && res.emailStatus) {
+      setEmailStatus(res.emailStatus);
+      setEmailWarning(null);
+    }
+    setFeedback({ ok: res.ok, text: res.message || (res.ok ? 'Đã lưu!' : 'Lỗi lưu email.') });
+    setBusy(false);
+  };
+
+  const handleInstallTriggers = async () => {
+    setBusy(true);
+    setFeedback(null);
+    const res = await installEmailTriggersOnSheets(draft);
+    if (res.ok && res.emailStatus) {
+      setEmailStatus(res.emailStatus);
+      setEmailWarning(null);
+    }
+    setFeedback({ ok: res.ok, text: res.message || 'Hoàn tất.' });
+    setBusy(false);
+  };
+
+  const handleSendTestDigest = async (slot: 'morning' | 'evening') => {
+    setBusy(true);
+    setFeedback(null);
+    const res = await sendDigestNowOnSheets(draft, slot);
+    if (res.ok && res.emailStatus) {
+      setEmailStatus(res.emailStatus);
+    }
+    setFeedback({ ok: res.ok, text: res.message || 'Đã gửi!' });
     setBusy(false);
   };
 
@@ -209,16 +293,16 @@ export function SyncModal({
             </div>
             <div>
               <h2 className="font-display font-bold text-lg text-rose-900 leading-tight">
-                Đồng Bộ Thời Gian Thực — Google Sheets
+                Đồng Bộ Siêu Tốc &amp; Email Tự Động
               </h2>
               <p className="text-[11px] font-semibold text-rose-600/85">
                 {syncStatus === 'synced'
-                  ? `🟢 Đã kết nối • Rev #${syncRev} ${pendingOpsCount > 0 ? `• Chờ gửi: ${pendingOpsCount}` : '• Mọi thay đổi đã lưu'}`
+                  ? `🟢 Live • Rev #${syncRev} ${pendingOpsCount > 0 ? `• Chờ gửi: ${pendingOpsCount}` : '• Đã lưu toàn bộ thiết bị'}`
                   : syncStatus === 'syncing'
                     ? '🔄 Đang đồng bộ trực tiếp...'
                     : syncStatus === 'error'
                       ? '⚠️ Đang gián đoạn kết nối (vẫn lưu tạm offline)'
-                      : '⚪ Chưa kết nối (đang lưu trên máy này)'}
+                      : '⚪ Sẵn sàng kết nối'}
               </p>
             </div>
           </div>
@@ -236,9 +320,10 @@ export function SyncModal({
           {(
             [
               { id: 'live', label: 'Google Sheets Live', icon: Cloud },
+              { id: 'email', label: 'Email 10h & 20h', icon: Mail },
               { id: 'invite', label: 'Mời 2 máy (QR)', icon: QrCode },
-              { id: 'script', label: 'Cài đặt Apps Script', icon: ShieldCheck },
-              { id: 'backup', label: 'Sao lưu & GitHub cũ', icon: Download },
+              { id: 'script', label: 'Code.gs v1.4', icon: ShieldCheck },
+              { id: 'backup', label: 'Sao lưu', icon: Download },
             ] as { id: TabKey; label: string; icon: typeof Cloud }[]
           ).map((t) => {
             const Icon = t.icon;
@@ -296,16 +381,28 @@ export function SyncModal({
                 )}
               </div>
 
-              <label className="block space-y-1 text-xs font-bold text-rose-900">
-                Google Apps Script Web App URL (kết thúc bằng <code>/exec</code>)
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-rose-900">
+                    Google Apps Script Web App URL (đã gắn sẵn backend của Phúc &amp; Nhi!)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, webAppUrl: DEFAULT_SHEETS_SYNC_URL })}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    URL mặc định
+                  </button>
+                </div>
                 <input
                   type="url"
                   value={draft.webAppUrl}
                   onChange={(e) => setDraft({ ...draft, webAppUrl: e.target.value })}
-                  placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                  placeholder={DEFAULT_SHEETS_SYNC_URL}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-rose-50/40 border-2 border-pink-100 focus:border-emerald-400 focus:bg-white focus:outline-none text-xs font-mono"
                 />
-              </label>
+              </div>
 
               <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-end">
                 <label className="block space-y-1 text-xs font-bold text-rose-900">
@@ -326,7 +423,7 @@ export function SyncModal({
                     onChange={(e) => setDraft({ ...draft, autoSync: e.target.checked })}
                     className="w-4 h-4 accent-emerald-500"
                   />
-                  Tự động sync 3s
+                  Sync siêu tốc 2,5s
                 </label>
               </div>
 
@@ -378,7 +475,7 @@ export function SyncModal({
               {diag?.ok && diag.stats && (
                 <div className="rounded-2xl bg-gray-50 border border-gray-200 p-3.5 space-y-2">
                   <div className="text-xs font-bold text-gray-800">
-                    📊 Thống kê Google Sheet: {diag.spreadsheetName} (Rev #{diag.rev})
+                    📊 Google Sheet: {diag.spreadsheetName} • Rev #{diag.rev} • Backend v{diag.scriptVersion || '1.3.0'}
                   </div>
                   <div className="flex flex-wrap gap-1.5 text-[11px]">
                     {Object.entries(diag.stats).map(([k, v]) => (
@@ -392,16 +489,155 @@ export function SyncModal({
             </div>
           )}
 
-          {/* TAB 2: MAGIC INVITE LINK & QR */}
+          {/* TAB 2: DAILY DIGEST EMAILS (10:00 & 20:00) */}
+          {tab === 'email' && (
+            <div className="space-y-4">
+              {emailWarning && (
+                <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-4 text-xs text-amber-900 space-y-2">
+                  <div className="font-bold">⚠️ Cần cập nhật Code.gs lên v1.4.0 để kích hoạt Email 10h &amp; 20h:</div>
+                  <p>{emailWarning}</p>
+                  <button
+                    type="button"
+                    onClick={() => setTab('script')}
+                    className="cute-btn inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold px-3.5 py-1.5 rounded-xl cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Mở tab Copy Code.gs v1.4.0
+                  </button>
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-gradient-to-br from-pink-50 via-white to-amber-50 border-2 border-pink-200 p-4 space-y-2 text-xs text-rose-900">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="font-display font-bold text-sm flex items-center gap-1.5">
+                    <Bell className="w-4 h-4 text-rose-500" />
+                    Bản tin tổng hợp tự động 2 lần/ngày (Giờ Việt Nam)
+                  </h3>
+                  {emailStatus && (
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        emailStatus.triggersInstalled
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      {emailStatus.triggersInstalled ? '✅ Đã bật lịch 10h & 20h' : '⏳ Chưa cài trigger'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-rose-700/85 leading-relaxed">
+                  Gửi báo cáo HTML xinh xắn tổng hợp học tập, streak, todo, lịch học, điểm danh, tin nhắn, sự kiện đếm ngược &amp; sức khỏe (<strong>ẩn hoàn toàn các mục nhạy cảm riêng tư!</strong>) tới cả hai email.
+                </p>
+                {emailStatus && (emailStatus.lastMorningSent || emailStatus.lastEveningSent) && (
+                  <div className="text-[11px] text-rose-600 pt-1">
+                    {emailStatus.lastMorningSent && <span>Sáng gửi gần nhất: <strong>{emailStatus.lastMorningSent}</strong> • </span>}
+                    {emailStatus.lastEveningSent && <span>Tối gửi gần nhất: <strong>{emailStatus.lastEveningSent}</strong></span>}
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-center justify-between gap-3 bg-white border border-pink-200 rounded-2xl px-4 py-3 cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-rose-900">Bật gửi email tổng hợp mỗi ngày</div>
+                  <div className="text-[11px] text-rose-600/80">Gửi lúc {morningHour}:00 sáng và {eveningHour}:00 tối hằng ngày</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={emailEnabled}
+                  onChange={(e) => setEmailEnabled(e.target.checked)}
+                  className="w-5 h-5 accent-pink-500"
+                />
+              </label>
+
+              <label className="block space-y-1 text-xs font-bold text-rose-900">
+                Danh sách email nhận (cách nhau bởi dấu phẩy)
+                <input
+                  type="text"
+                  value={recipientsInput}
+                  onChange={(e) => setRecipientsInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-rose-50/40 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-xs"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs font-bold text-amber-800">
+                  ☀️ Giờ gửi sáng (0–23)
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    value={morningHour}
+                    onChange={(e) => setMorningHour(Math.min(23, Math.max(0, Number(e.target.value) || 10)))}
+                    className="w-full px-3 py-2 rounded-xl bg-amber-50/50 border-2 border-amber-200 text-xs font-bold"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-bold text-indigo-800">
+                  🌙 Giờ gửi tối (0–23)
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    value={eveningHour}
+                    onChange={(e) => setEveningHour(Math.min(23, Math.max(0, Number(e.target.value) || 20)))}
+                    className="w-full px-3 py-2 rounded-xl bg-indigo-50/50 border-2 border-indigo-200 text-xs font-bold"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleSaveEmail(true)}
+                  className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                  Lưu &amp; Cài lịch {morningHour}h / {eveningHour}h
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleInstallTriggers}
+                  className="cute-btn inline-flex items-center gap-1.5 bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 text-xs font-bold px-3.5 py-2.5 rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  <Bell className="w-4 h-4" />
+                  Cài lại trigger
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-2 pt-2 border-t border-pink-100">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleSendTestDigest('morning')}
+                  className="cute-btn inline-flex items-center justify-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  ☀️ Gửi thử mail 10h sáng
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleSendTestDigest('evening')}
+                  className="cute-btn inline-flex items-center justify-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  🌙 Gửi thử mail 20h tối
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: MAGIC INVITE LINK & QR */}
           {tab === 'invite' && (
             <div className="space-y-4">
               {isSheetsConfigValid(draft) ? (
                 <div className="rounded-2xl bg-gradient-to-br from-pink-50 via-white to-sky-50 border-2 border-pink-200 p-4 space-y-3 text-center">
                   <h3 className="font-display font-bold text-base text-rose-900">
-                    📱 Gửi 1 chạm cho máy Yến Nhi / Phúc tự kết nối!
+                    📱 Quét QR hoặc gửi Magic Link 1 chạm!
                   </h3>
                   <p className="text-xs text-rose-700/80">
-                    Quét mã QR hoặc gửi Magic Link qua Zalo/Messenger — bấm mở là <strong>tự động kết nối & đồng bộ 2 máy ngay</strong>, không cần gõ gì!
+                    Mặc định mọi máy mở web đều <strong>tự động kết nối backend của Phúc &amp; Nhi</strong>. Dùng QR này nếu muốn chuyển nhanh qua máy khác hoặc đổi sang Sheet riêng!
                   </p>
                   {qrDataUrl && (
                     <div className="inline-block p-2.5 bg-white rounded-2xl border-2 border-pink-200 shadow-sm">
@@ -429,7 +665,7 @@ export function SyncModal({
                 </div>
               ) : (
                 <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-800">
-                  Hãy dán URL Google Apps Script ở tab <strong>Google Sheets Live</strong> trước để tạo mã QR & Magic Link nhé!
+                  Hãy dán URL Google Apps Script ở tab <strong>Google Sheets Live</strong> trước để tạo mã QR &amp; Magic Link nhé!
                 </div>
               )}
 
@@ -451,50 +687,38 @@ export function SyncModal({
                   className="cute-btn inline-flex items-center gap-1.5 bg-violet-500 hover:bg-violet-600 disabled:opacity-50 text-white text-xs font-bold px-5 py-2.5 rounded-xl cursor-pointer"
                 >
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
-                  Kết nối & Đồng bộ ngay
+                  Kết nối &amp; Đồng bộ ngay
                 </button>
               </div>
             </div>
           )}
 
-          {/* TAB 3: APPS SCRIPT SETUP WIZARD */}
+          {/* TAB 4: APPS SCRIPT v1.4.0 CODE */}
           {tab === 'script' && (
             <div className="space-y-4">
               <div className="rounded-2xl bg-violet-50/70 border border-violet-200 p-4 space-y-2 text-xs text-rose-950 leading-relaxed">
                 <h3 className="font-display font-bold text-sm text-violet-900">
-                  🚀 Cài đặt Google Sheets Backend miễn phí trong 60 giây
+                  🚀 Cập nhật Code.gs v1.4.0 (Bật Email 10h sáng &amp; 20h tối)
                 </h3>
                 <ol className="list-decimal list-inside space-y-1.5">
                   <li>
-                    Mở{' '}
-                    <a
-                      href="https://sheets.new"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-emerald-700 font-bold underline inline-flex items-center gap-0.5"
-                    >
-                      sheets.new <ExternalLink className="w-3 h-3" />
-                    </a>{' '}
-                    tạo 1 Google Sheet mới (tên tuỳ ý, vd: <em>Phúc & Nhi Study DB</em>).
+                    Mở Google Sheet <strong>Phúc Nhi</strong> → <strong>Tiện ích mở rộng → Apps Script</strong>.
                   </li>
                   <li>
-                    Chọn menu <strong>Tiện ích mở rộng (Extensions) → Apps Script</strong>.
+                    Bấm <strong>Copy Code.gs v1.4.0</strong> bên dưới → dán thay thế toàn bộ nội dung cũ → <strong>Lưu (Ctrl+S)</strong>.
                   </li>
                   <li>
-                    Xóa toàn bộ code mặc định → bấm nút <strong>Copy Code.gs</strong> bên dưới → dán vào → bấm <strong>Lưu (Ctrl+S)</strong>.
+                    Chọn hàm <code>setupDatabase</code> → bấm <strong>Chạy (Run)</strong> → cấp thêm quyền <strong>Gmail / MailApp &amp; Triggers</strong> 1 lần (app tự tạo 2 lịch gửi mail <strong>10:00 sáng &amp; 20:00 tối</strong>!).
                   </li>
                   <li>
-                    Chọn hàm <code>setupDatabase</code> trên thanh công cụ → bấm <strong>Chạy (Run)</strong> → cấp quyền truy cập 1 lần (app sẽ tự tạo <strong>12 tab đẹp gọn</strong>!).
-                  </li>
-                  <li>
-                    Bấm <strong>Triển khai (Deploy) → Tùy chọn triển khai mới</strong> → Loại: <strong>Ứng dụng web (Web app)</strong> → Thực thi dưới dạng: <strong>Tôi (Me)</strong> → Quyền truy cập: <strong>Bất kỳ ai (Anyone)</strong> → Copy URL <code>/exec</code> dán vào tab 1!
+                    Bấm <strong>Triển khai (Deploy) → Quản lý tùy chọn triển khai → bấm icon bút chì ✏️ → Phiên bản: Phiên bản mới (New version) → Triển khai</strong> (giữ nguyên URL <code>/exec</code> cũ!).
                   </li>
                 </ol>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-rose-800">
-                  File nguồn: <code>google-apps-script/Code.gs</code> ({APPS_SCRIPT_CODE_GS.length.toLocaleString('vi-VN')} ký tự)
+                  <code>google-apps-script/Code.gs</code> ({APPS_SCRIPT_CODE_GS.length.toLocaleString('vi-VN')} ký tự)
                 </span>
                 <button
                   type="button"
@@ -502,18 +726,18 @@ export function SyncModal({
                   className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm cursor-pointer"
                 >
                   {copiedKey === 'script' ? <Check className="w-4 h-4" /> : <ClipboardCopy className="w-4 h-4" />}
-                  {copiedKey === 'script' ? 'Đã copy toàn bộ Code.gs!' : 'Copy toàn bộ Code.gs'}
+                  {copiedKey === 'script' ? 'Đã copy Code.gs v1.4.0!' : 'Copy Code.gs v1.4.0'}
                 </button>
               </div>
 
-              <pre className="max-h-56 overflow-auto rounded-2xl bg-slate-900 text-emerald-100 text-[10px] p-3.5 font-mono leading-relaxed">
+              <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-900 text-emerald-100 text-[10px] p-3.5 font-mono leading-relaxed">
                 {APPS_SCRIPT_CODE_GS.slice(0, 3200)}
-                {'\n\n// ... (bấm "Copy toàn bộ Code.gs" để lấy đầy đủ 100% file!)'}
+                {'\n\n// ... (bấm "Copy Code.gs v1.4.0" để lấy đầy đủ 100% file!)'}
               </pre>
             </div>
           )}
 
-          {/* TAB 4: BACKUP & LEGACY GITHUB MIGRATION */}
+          {/* TAB 5: BACKUP & LEGACY GITHUB MIGRATION */}
           {tab === 'backup' && (
             <div className="space-y-4">
               <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
@@ -521,7 +745,7 @@ export function SyncModal({
                   Sao lưu offline (file JSON)
                 </h3>
                 <p className="text-xs text-amber-900/80">
-                  Xuất toàn bộ bài học, tiến trình, tin nhắn, lịch sử chu kỳ & sức khỏe ra file JSON dự phòng.
+                  Xuất toàn bộ bài học, tiến trình, tin nhắn, điểm danh, lịch sử chu kỳ &amp; sức khỏe ra file JSON dự phòng.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -592,8 +816,18 @@ export function SyncModal({
                   className="cute-btn inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                  Kéo & gộp dữ liệu GitHub cũ
+                  Kéo &amp; gộp dữ liệu GitHub cũ
                 </button>
+              </div>
+              <div className="text-[11px] text-slate-500 text-center">
+                <a
+                  href="https://sheets.new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  Tạo Google Sheet mới <ExternalLink className="w-3 h-3" />
+                </a>
               </div>
             </div>
           )}

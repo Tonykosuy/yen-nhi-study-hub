@@ -49,9 +49,10 @@ export function Navbar({
         );
       case 'synced':
         return (
-          <span className="relative inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-full">
+          <span className="relative inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-full">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <Cloud className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Live</span>
             {pendingOpsCount > 0 && (
               <span className="text-[9px] font-bold bg-amber-400 text-white px-1 rounded-full">
                 {pendingOpsCount}

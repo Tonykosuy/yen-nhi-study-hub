@@ -6,15 +6,18 @@ import {
   Droplets,
   Heart,
   ImagePlus,
+  MessageCircleHeart,
   Pause,
   Play,
+  RefreshCw,
   Send,
   Sparkles,
   UserCheck,
   X,
 } from 'lucide-react';
+import { pickRandomCheckInQuestion } from '../data/checkInQuestions';
 import { assetUrl, LOVE_NOTES, pickRandom, STICKERS } from '../data/memories';
-import { compressImageFile, compressVideoFrame } from '../utils/imageCompress';
+import { compressImageSmart, compressVideoFrame } from '../utils/imageCompress';
 import { BREAK_DURATION_SEC } from '../hooks/useWellnessTimers';
 
 export function formatMMSS(totalSec: number): string {
@@ -23,9 +26,17 @@ export function formatMMSS(totalSec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-/* ==================== 1. MANDATORY PHOTO CHECK-IN GATE ==================== */
+/* ==================== 1. FLEXIBLE CHECK-IN GATE (QUESTION OR PHOTO) ==================== */
+interface CheckInSubmitPayload {
+  mode: 'photo' | 'question';
+  photoDataUrl?: string;
+  question?: string;
+  caption: string;
+  subject?: string;
+}
+
 interface StudyCheckInGateProps {
-  onSubmit: (photoDataUrl: string, caption: string, subject?: string) => void;
+  onSubmit: (payload: CheckInSubmitPayload) => void;
   onSwitchToPhuc: () => void;
   onCloseOptional?: () => void;
   isModal?: boolean;
@@ -37,6 +48,9 @@ export function StudyCheckInGate({
   onCloseOptional,
   isModal = false,
 }: StudyCheckInGateProps) {
+  const [mode, setMode] = useState<'question' | 'photo'>('question');
+  const [currentQ, setCurrentQ] = useState(() => pickRandomCheckInQuestion());
+  const [answerText, setAnswerText] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [caption, setCaption] = useState('Em chuẩn bị vào bàn học rồi nè Phúc ơi 💖');
   const [subject, setSubject] = useState('');
@@ -83,7 +97,7 @@ export function StudyCheckInGate({
   const captureFromVideo = () => {
     if (!videoRef.current) return;
     try {
-      const url = compressVideoFrame(videoRef.current, 640, 0.76);
+      const url = compressVideoFrame(videoRef.current, 560, 0.72);
       setPhotoUrl(url);
       stopCamera();
     } catch {
@@ -97,7 +111,7 @@ export function StudyCheckInGate({
     setError(null);
     setLoadingPhoto(true);
     try {
-      const compressed = await compressImageFile(file, 640, 0.72);
+      const compressed = await compressImageSmart(file, 560, 42000);
       setPhotoUrl(compressed);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không xử lý được ảnh.');
@@ -107,14 +121,43 @@ export function StudyCheckInGate({
     }
   };
 
+  const handleShuffleQuestion = () => {
+    setCurrentQ((prev) => pickRandomCheckInQuestion(prev.id));
+    setAnswerText('');
+    setError(null);
+  };
+
   const handleConfirm = () => {
-    if (!photoUrl) {
-      setError('Em bé phải gửi 1 tấm ảnh cho Phúc thì mới mở khóa vào học được nha 😘');
+    if (mode === 'question') {
+      const trimmed = answerText.trim();
+      if (!trimmed) {
+        setError('Em bé chọn 1 gợi ý nhanh hoặc gõ vài chữ trả lời nhé! 💖');
+        return;
+      }
+      onSubmit({
+        mode: 'question',
+        question: currentQ.question,
+        caption: trimmed,
+        subject: subject.trim() || undefined,
+      });
+      if (onCloseOptional) onCloseOptional();
       return;
     }
-    onSubmit(photoUrl, caption, subject.trim() || undefined);
+
+    if (!photoUrl) {
+      setError('Em bé chọn/chụp 1 tấm ảnh hoặc chuyển qua tab "Trả lời câu hỏi" nha 😘');
+      return;
+    }
+    onSubmit({
+      mode: 'photo',
+      photoDataUrl: photoUrl,
+      caption,
+      subject: subject.trim() || undefined,
+    });
     if (onCloseOptional) onCloseOptional();
   };
+
+  const canSubmit = mode === 'question' ? answerText.trim().length > 0 : Boolean(photoUrl) && !loadingPhoto;
 
   return (
     <div
@@ -125,7 +168,7 @@ export function StudyCheckInGate({
         backdropFilter: 'blur(10px)',
       }}
     >
-      <div className="bg-white/95 border-2 border-pink-200 rounded-[2rem] shadow-2xl shadow-pink-300/40 max-w-lg w-full p-6 sm:p-7 space-y-5 relative animate-pop-in my-auto">
+      <div className="bg-white/95 border-2 border-pink-200 rounded-[2rem] shadow-2xl shadow-pink-300/40 max-w-lg w-full p-5 sm:p-7 space-y-4 relative animate-pop-in my-auto">
         {isModal && onCloseOptional && (
           <button
             onClick={() => {
@@ -139,124 +182,227 @@ export function StudyCheckInGate({
         )}
 
         {/* Header */}
-        <div className="text-center space-y-2">
+        <div className="text-center space-y-1.5">
           <img
             src={assetUrl(STICKERS.cheer)}
-            alt="Gửi ảnh điểm danh"
-            className="w-24 h-24 mx-auto object-contain sticker-img animate-float"
+            alt="Điểm danh dễ thương"
+            className="w-20 h-20 mx-auto object-contain sticker-img animate-float"
           />
-          <div className="inline-flex items-center gap-1.5 bg-pink-100 text-pink-700 text-xs font-bold px-3 py-1 rounded-full">
-            <Camera className="w-3.5 h-3.5" />
-            {isModal ? 'Gửi thêm ảnh check-in cho Phúc' : 'Điểm danh bắt buộc mỗi ngày'}
+          <div className="inline-flex items-center gap-1.5 bg-pink-100 text-pink-700 text-[11px] font-bold px-3 py-1 rounded-full">
+            <Sparkles className="w-3.5 h-3.5" />
+            {isModal ? 'Điểm danh thêm với Phúc' : 'Điểm danh nhẹ nhàng mỗi ngày (+10 điểm yêu)'}
           </div>
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-rose-900 leading-tight">
-            {isModal
-              ? 'Gửi thêm 1 tấm ảnh dễ thương nào!'
-              : 'Gửi ảnh cho Phúc rồi mới vào học nha!'}
+          <h2 className="font-display text-2xl font-bold text-rose-900 leading-tight">
+            Chào em bé Vũ Hà Yến Nhi!
           </h2>
-          <p className="text-xs sm:text-sm text-rose-700/85 leading-relaxed">
-            Chụp góc bàn học, ly nước hay một tấm selfie xinh xinh để anh biết em bé Vũ Hà Yến Nhi đã sẵn sàng ôn bài nhé 📸💖
+          <p className="text-xs text-rose-700/85 leading-relaxed">
+            Chọn <strong>trả lời 1 câu hỏi nhỏ</strong> hoặc <strong>gửi 1 tấm ảnh</strong> để mở khóa vào học ngay nha 💖
           </p>
         </div>
 
-        {/* Camera or Polaroid Preview */}
-        {cameraOpen ? (
+        {/* Mode Switcher */}
+        <div className="grid grid-cols-2 gap-2 bg-rose-50/80 p-1 rounded-2xl border border-pink-100">
+          <button
+            type="button"
+            onClick={() => {
+              stopCamera();
+              setMode('question');
+              setError(null);
+            }}
+            className={`cute-btn inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-display font-bold cursor-pointer transition-all ${
+              mode === 'question'
+                ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-sm'
+                : 'text-rose-700 hover:bg-white/70'
+            }`}
+          >
+            <MessageCircleHeart className="w-4 h-4" />
+            Trả lời câu hỏi
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('photo');
+              setError(null);
+            }}
+            className={`cute-btn inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-display font-bold cursor-pointer transition-all ${
+              mode === 'photo'
+                ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-sm'
+                : 'text-rose-700 hover:bg-white/70'
+            }`}
+          >
+            <Camera className="w-4 h-4" />
+            Gửi ảnh bàn học
+          </button>
+        </div>
+
+        {/* QUESTION MODE */}
+        {mode === 'question' ? (
           <div className="space-y-3">
-            <div className="rounded-2xl overflow-hidden bg-black aspect-[4/3] relative border-2 border-pink-300">
-              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+            <div className="rounded-3xl bg-gradient-to-br from-violet-50 via-pink-50/70 to-amber-50/60 border-2 border-pink-200 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 bg-white border border-pink-200 text-rose-700 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                  {currentQ.emoji} {currentQ.category}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleShuffleQuestion}
+                  className="cute-btn inline-flex items-center gap-1 bg-white hover:bg-pink-50 text-violet-700 border border-violet-200 text-[11px] font-bold px-2.5 py-1 rounded-full cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Đổi câu hỏi khác
+                </button>
+              </div>
+              <p className="font-display font-bold text-base sm:text-lg text-rose-950 leading-snug">
+                {currentQ.question}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {currentQ.quickAnswers.map((chip) => {
+                  const active = answerText === chip;
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => {
+                        setAnswerText(chip);
+                        setError(null);
+                      }}
+                      className={`cute-btn text-xs font-semibold px-3 py-1.5 rounded-full border cursor-pointer transition-all ${
+                        active
+                          ? 'bg-rose-500 text-white border-rose-500 shadow-sm'
+                          : 'bg-white hover:bg-pink-50 text-rose-800 border-pink-200'
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="flex gap-2 justify-center">
-              <button
-                type="button"
-                onClick={captureFromVideo}
-                className="cute-btn inline-flex items-center gap-2 bg-gradient-to-r from-pink-400 to-rose-400 text-white font-display font-bold px-5 py-2.5 rounded-full cursor-pointer"
-              >
-                <Camera className="w-4 h-4" />
-                Chụp tấm này!
-              </button>
-              <button
-                type="button"
-                onClick={stopCamera}
-                className="cute-btn bg-white border border-pink-200 text-rose-700 font-bold text-xs px-4 py-2.5 rounded-full cursor-pointer"
-              >
-                Hủy camera
-              </button>
-            </div>
-          </div>
-        ) : photoUrl ? (
-          <div className="polaroid max-w-[260px] mx-auto -rotate-1">
-            <div className="washi-tape" />
-            <div className="aspect-[4/3] rounded-lg overflow-hidden bg-pink-50">
-              <img src={photoUrl} alt="Ảnh check-in" className="w-full h-full object-cover" />
-            </div>
-            <div className="flex items-center justify-between mt-2 px-1">
-              <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-                <Check className="w-3.5 h-3.5" /> Đã sẵn sàng gửi anh!
-              </span>
-              <button
-                type="button"
-                onClick={() => setPhotoUrl(null)}
-                className="text-[11px] font-bold text-rose-400 hover:text-rose-600 cursor-pointer"
-              >
-                Đổi ảnh khác
-              </button>
+
+            <div className="grid sm:grid-cols-[1.4fr_0.9fr] gap-2">
+              <input
+                type="text"
+                value={answerText}
+                onChange={(e) => {
+                  setAnswerText(e.target.value);
+                  setError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canSubmit) handleConfirm();
+                }}
+                placeholder="Câu trả lời của em..."
+                className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+              />
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Môn sắp ôn..."
+                className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+              />
             </div>
           </div>
         ) : (
-          <div className="rounded-3xl border-2 border-dashed border-pink-300 bg-pink-50/50 p-6 text-center space-y-3">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-pink-200 text-pink-500 flex items-center justify-center shadow-sm">
-              <ImagePlus className="w-7 h-7" />
-            </div>
-            <p className="text-xs font-semibold text-rose-700/80">
-              {loadingPhoto ? 'Đang xử lý ảnh xinh...' : 'Chưa có ảnh check-in hôm nay 🥺'}
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-pink-400 to-rose-400 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-sm cursor-pointer"
-              >
-                <ImagePlus className="w-4 h-4" />
-                Chọn / Chụp ảnh từ máy
-              </button>
-              <button
-                type="button"
-                onClick={openLiveCamera}
-                className="cute-btn inline-flex items-center gap-1.5 bg-white hover:bg-pink-50 text-rose-700 border border-pink-200 text-xs font-bold px-4 py-2.5 rounded-full cursor-pointer"
-              >
-                <Camera className="w-4 h-4" />
-                Mở Camera trực tiếp
-              </button>
+          /* PHOTO MODE */
+          <div className="space-y-3">
+            {cameraOpen ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl overflow-hidden bg-black aspect-[4/3] relative border-2 border-pink-300">
+                  <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                </div>
+                <div className="flex gap-2 justify-center">
+                  <button
+                    type="button"
+                    onClick={captureFromVideo}
+                    className="cute-btn inline-flex items-center gap-2 bg-gradient-to-r from-pink-400 to-rose-400 text-white font-display font-bold px-5 py-2.5 rounded-full cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    Chụp tấm này!
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stopCamera}
+                    className="cute-btn bg-white border border-pink-200 text-rose-700 font-bold text-xs px-4 py-2.5 rounded-full cursor-pointer"
+                  >
+                    Hủy camera
+                  </button>
+                </div>
+              </div>
+            ) : photoUrl ? (
+              <div className="polaroid max-w-[240px] mx-auto -rotate-1">
+                <div className="washi-tape" />
+                <div className="aspect-[4/3] rounded-lg overflow-hidden bg-pink-50">
+                  <img src={photoUrl} alt="Ảnh check-in" className="w-full h-full object-cover" />
+                </div>
+                <div className="flex items-center justify-between mt-2 px-1">
+                  <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
+                    <Check className="w-3.5 h-3.5" /> Đã sẵn sàng gửi anh!
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoUrl(null)}
+                    className="text-[11px] font-bold text-rose-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    Đổi ảnh khác
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-3xl border-2 border-dashed border-pink-300 bg-pink-50/50 p-5 text-center space-y-3">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-white border border-pink-200 text-pink-500 flex items-center justify-center shadow-sm">
+                  <ImagePlus className="w-6 h-6" />
+                </div>
+                <p className="text-xs font-semibold text-rose-700/80">
+                  {loadingPhoto ? 'Đang xử lý ảnh xinh...' : 'Chụp góc bàn học, ly nước hay selfie tùy thích!'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-pink-400 to-rose-400 text-white text-xs font-bold px-4 py-2 rounded-full shadow-sm cursor-pointer"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                    Chọn / Chụp ảnh từ máy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openLiveCamera}
+                    className="cute-btn inline-flex items-center gap-1.5 bg-white hover:bg-pink-50 text-rose-700 border border-pink-200 text-xs font-bold px-4 py-2 rounded-full cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    Mở Camera trực tiếp
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="user"
+              className="hidden"
+              onChange={handleFileChange}
+            />
+
+            <div className="grid sm:grid-cols-[1.4fr_0.9fr] gap-2">
+              <input
+                type="text"
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                placeholder="Lời nhắn gửi Phúc..."
+                className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+              />
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Môn sắp ôn..."
+                className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
+              />
             </div>
           </div>
         )}
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          capture="user"
-          className="hidden"
-          onChange={handleFileChange}
-        />
-
-        {/* Caption & Subject */}
-        <div className="grid sm:grid-cols-[1.4fr_0.9fr] gap-2.5">
-          <input
-            type="text"
-            value={caption}
-            onChange={(e) => setCaption(e.target.value)}
-            placeholder="Lời nhắn gửi Phúc..."
-            className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
-          />
-          <input
-            type="text"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="Môn sắp ôn..."
-            className="px-3.5 py-2.5 rounded-xl bg-rose-50/50 border-2 border-pink-100 focus:border-pink-400 focus:bg-white focus:outline-none text-sm text-rose-900"
-          />
-        </div>
 
         {error && (
           <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 text-center">
@@ -267,19 +413,25 @@ export function StudyCheckInGate({
         <button
           type="button"
           onClick={handleConfirm}
-          disabled={!photoUrl || loadingPhoto}
+          disabled={!canSubmit}
           className={`cute-btn w-full inline-flex items-center justify-center gap-2 font-display font-bold text-base py-3.5 rounded-2xl shadow-lg transition-all ${
-            photoUrl
+            canSubmit
               ? 'bg-gradient-to-r from-pink-400 via-rose-400 to-purple-400 text-white shadow-pink-200 cursor-pointer'
               : 'bg-pink-100 text-pink-300 cursor-not-allowed shadow-none'
           }`}
         >
           <Send className="w-5 h-5" />
-          {isModal ? 'Gửi ảnh cho Phúc 💖' : 'Gửi ảnh cho Phúc & Mở khóa vào học!'}
+          {mode === 'question'
+            ? isModal
+              ? 'Gửi câu trả lời cho Phúc 💖'
+              : 'Gửi câu trả lời & Vào học ngay!'
+            : isModal
+              ? 'Gửi ảnh cho Phúc 💖'
+              : 'Gửi ảnh cho Phúc & Vào học!'}
         </button>
 
         {!isModal && (
-          <div className="text-center pt-1">
+          <div className="text-center pt-0.5">
             <button
               type="button"
               onClick={() => {
@@ -289,7 +441,7 @@ export function StudyCheckInGate({
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 hover:text-sky-800 hover:underline cursor-pointer"
             >
               <UserCheck className="w-3.5 h-3.5" />
-              Mình là Phúc — Vào xem ảnh & nhắn tin cho em bé
+              Mình là Phúc — Vào xem & nhắn tin cho em bé
             </button>
           </div>
         )}
@@ -487,7 +639,7 @@ export function PhotoReminderModal({
     if (!f) return;
     setError(null);
     try {
-      const compressed = await compressImageFile(f, 680, 0.74);
+      const compressed = await compressImageSmart(f, 560, 42000);
       setPhotoUrl(compressed);
     } catch {
       setError('Không đọc được file ảnh, thử tấm khác nhé!');

@@ -1,6 +1,6 @@
-# HANDOFF — Phúc & Nhi Study Hub (`v1.3.0`)
+# HANDOFF — Phúc & Nhi Study Hub (`v1.4.0`)
 
-Tài liệu bàn giao dự án **"Phúc & Nhi — Góc Ôn Tập Của Em Bé"** (`v1.3.0`, Android `versionCode 4`, `versionName "1.3.0"`).
+Tài liệu bàn giao dự án **"Phúc & Nhi — Góc Ôn Tập Của Em Bé"** (`v1.4.0`, Android `versionCode 5`, `versionName "1.4.0"`).
 
 > **Bảo mật**: Không lưu token, mật khẩu, Room PIN, `.env`, hay file `.apk` vào repo git.
 
@@ -12,7 +12,12 @@ Tài liệu bàn giao dự án **"Phúc & Nhi — Góc Ôn Tập Của Em Bé"**
 - **Public repo**: `https://github.com/Tonykosuy/yen-nhi-study-hub` (`main`)
 - **Web live (GitHub Pages)**: `https://tonykosuy.github.io/yen-nhi-study-hub/`
 
-## 2. Những nâng cấp lớn ở `v1.3.0`
+## 2. Những nâng cấp lớn ở `v1.4.0`
+1. **Gắn sẵn Backend Google Sheets Live (`src/config/syncDefaults.ts`)**: URL Apps Script mặc định được nạp sẵn cho mọi thiết bị (Web & APK); polling siêu tốc `2,5s` (Chat/Xem chung/Vị trí) / `4s` (tab khác), đồng bộ ngay khi chuyển tab, và `navigator.sendBeacon` khi rời trang/ẩn tab.
+2. **Điểm danh linh hoạt bằng Câu hỏi ngẫu nhiên HOẶC Ảnh (`src/data/checkInQuestions.ts`, `Overlays.tsx`)**: Nhi chọn trả lời 1 trong 24 câu hỏi vui (kèm nút đổi câu & chip gợi ý 1 chạm) hoặc chụp/chọn ảnh bàn học để vào học (`+10` điểm yêu).
+3. **Email tổng hợp tự động 10:00 sáng & 20:00 tối (`google-apps-script/Code.gs`)**: Trigger hằng ngày theo `Asia/Ho_Chi_Minh`, gửi HTML digest đẹp mắt tới `pn852007@gmail.com` & `vuhayennhi1502@gmail.com` qua `MailApp`, chống gửi trùng & **giữ kín 100% mục nhạy cảm** (không bao giờ gửi `sexActivities`, `libido`, `discharge`, `ocStatus`, `note`). Quản lý trực tiếp tại tab **Email 10h & 20h** trong `SyncModal.tsx`.
+
+## 3. Nền tảng cốt lõi từ `v1.3.0`
 1. **Google Sheets Apps Script Real-Time Sync (`google-apps-script/Code.gs` + `src/services/sheetsSync.ts`)**:
    - 12 tab tự khởi tạo qua `setupDatabase()`: `_Meta`, `Chat`, `Progress`, `StudyLogs`, `Schedule`, `Todos`, `Couple`, `CustomPacks`, `Photos`, `CyclePeriods`, `HealthLogs`, `HealthReminders`.
    - `CacheService` fast-path cho `poll` (`sinceRev`) & `presence/typing`; `LockService` cho mọi thao tác ghi `push_ops` / `sync_full`.

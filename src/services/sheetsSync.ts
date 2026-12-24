@@ -1,6 +1,8 @@
 import type {
   AppData,
   AppView,
+  EmailDigestSettings,
+  EmailDigestStatus,
   PartnerPresenceState,
   SheetDiagnostics,
   SheetsSyncConfig,
@@ -122,11 +124,13 @@ export async function pingSheets(
     return {
       ok: true,
       spreadsheetName: data.spreadsheetName,
+      scriptVersion: data.scriptVersion,
       rev: Number(data.rev || 0),
       channelRevs: data.channelRevs || {},
       stats: data.stats || {},
       serverTime: data.serverTime || new Date().toISOString(),
       presence: data.presence || {},
+      emailStatus: data.emailStatus,
       message: `Kết nối Google Sheets "${data.spreadsheetName || 'DB'}" thành công! ⚡`,
     };
   } catch (err) {
@@ -290,6 +294,143 @@ export async function sendTypingSignal(
     return json.presence || null;
   } catch {
     return null;
+  }
+}
+
+export function sendOpsBeacon(
+  config: SheetsSyncConfig,
+  role: UserRole,
+  ops: SyncOp[],
+  view: AppView
+): boolean {
+  if (!isSheetsConfigValid(config) || ops.length === 0) return false;
+  if (typeof navigator === 'undefined' || typeof navigator.sendBeacon !== 'function') return false;
+  try {
+    const body = JSON.stringify({
+      action: 'push_ops',
+      roomKey: config.roomKey.trim() || '',
+      role,
+      view,
+      ops: coalesceOps(ops),
+    });
+    const blob = new Blob([body], { type: 'text/plain;charset=utf-8' });
+    return navigator.sendBeacon(config.webAppUrl.trim(), blob);
+  } catch {
+    return false;
+  }
+}
+
+export async function getEmailDigestStatus(
+  config: SheetsSyncConfig
+): Promise<{ ok: boolean; scriptVersion?: string; emailStatus?: EmailDigestStatus; message?: string }> {
+  if (!isSheetsConfigValid(config)) {
+    return { ok: false, message: 'Chưa cấu hình URL Google Apps Script.' };
+  }
+  try {
+    const url = buildGetUrl(config.webAppUrl, {
+      action: 'email_status',
+      roomKey: config.roomKey.trim(),
+    });
+    const res = await fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store' });
+    const data = await parseGasResponse<{ scriptVersion?: string; emailStatus?: EmailDigestStatus }>(res);
+    if (!data.emailStatus) {
+      return {
+        ok: false,
+        scriptVersion: data.scriptVersion || '1.3.0',
+        message: 'Apps Script đang chạy bản cũ (v1.3.0). Hãy cập nhật Code.gs v1.4.0 rồi Deploy phiên bản mới để bật Email 10h & 20h nhé!',
+      };
+    }
+    return {
+      ok: true,
+      scriptVersion: data.scriptVersion,
+      emailStatus: data.emailStatus,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Chưa lấy được trạng thái email.';
+    return {
+      ok: false,
+      message: msg.includes('UNKNOWN_ACTION') || msg.includes('email_status')
+        ? 'Apps Script đang chạy bản cũ (chưa có chức năng Email). Hãy dán Code.gs v1.4.0 và Deploy phiên bản mới nhé!'
+        : msg,
+    };
+  }
+}
+
+export async function saveEmailDigestSettings(
+  config: SheetsSyncConfig,
+  settings: Partial<EmailDigestSettings>,
+  installTriggers = false
+): Promise<{ ok: boolean; emailStatus?: EmailDigestStatus; message?: string }> {
+  if (!isSheetsConfigValid(config)) {
+    return { ok: false, message: 'Chưa cấu hình URL Google Apps Script.' };
+  }
+  try {
+    const data = await gasPost<{ emailStatus?: EmailDigestStatus; scriptVersion?: string }>(config, {
+      action: 'save_email_settings',
+      settings,
+      installTriggers,
+    });
+    return {
+      ok: true,
+      emailStatus: data.emailStatus,
+      message: installTriggers
+        ? 'Đã lưu cài đặt & cài lịch gửi mail tự động 10:00 sáng + 20:00 tối! 📧'
+        : 'Đã lưu cấu hình email thành công! 💖',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Không lưu được cấu hình email (hãy chắc chắn đã cập nhật Code.gs v1.4.0).',
+    };
+  }
+}
+
+export async function installEmailTriggersOnSheets(
+  config: SheetsSyncConfig
+): Promise<{ ok: boolean; emailStatus?: EmailDigestStatus; message?: string }> {
+  if (!isSheetsConfigValid(config)) {
+    return { ok: false, message: 'Chưa cấu hình URL Google Apps Script.' };
+  }
+  try {
+    const data = await gasPost<{ emailStatus?: EmailDigestStatus }>(config, {
+      action: 'install_email_triggers',
+    });
+    return {
+      ok: true,
+      emailStatus: data.emailStatus,
+      message: 'Đã cài thành công 2 lịch gửi mail hằng ngày lúc 10:00 sáng & 20:00 tối (giờ VN)! ⏰',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Chưa cài được lịch gửi mail (kiểm tra quyền Triggers trên Apps Script).',
+    };
+  }
+}
+
+export async function sendDigestNowOnSheets(
+  config: SheetsSyncConfig,
+  slot: 'morning' | 'evening'
+): Promise<{ ok: boolean; emailStatus?: EmailDigestStatus; message?: string; subject?: string }> {
+  if (!isSheetsConfigValid(config)) {
+    return { ok: false, message: 'Chưa cấu hình URL Google Apps Script.' };
+  }
+  try {
+    const data = await gasPost<{ emailStatus?: EmailDigestStatus; subject?: string }>(config, {
+      action: 'send_digest_now',
+      slot,
+    });
+    return {
+      ok: true,
+      emailStatus: data.emailStatus,
+      subject: data.subject,
+      message: data.message || `Đã gửi email tổng hợp ${slot === 'evening' ? '20:00 tối' : '10:00 sáng'}! 📧`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Không gửi được email (kiểm tra đã cập nhật Code.gs v1.4.0 & cấp quyền MailApp).',
+    };
   }
 }
 

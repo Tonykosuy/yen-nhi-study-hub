@@ -186,13 +186,18 @@ export function Dashboard({
                 <button
                   onClick={onOpenCheckInModal}
                   className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold px-3 py-1.5 rounded-full cursor-pointer hover:bg-emerald-100"
+                  title={todayCheckIn.caption}
                 >
-                  <img
-                    src={todayCheckIn.photoDataUrl}
-                    alt="Check-in hôm nay"
-                    className="w-5 h-5 rounded-full object-cover border border-emerald-300"
-                  />
-                  Đã check-in hôm nay!
+                  {todayCheckIn.photoDataUrl ? (
+                    <img
+                      src={todayCheckIn.photoDataUrl}
+                      alt="Check-in hôm nay"
+                      className="w-5 h-5 rounded-full object-cover border border-emerald-300"
+                    />
+                  ) : (
+                    <span className="text-sm leading-none">💬</span>
+                  )}
+                  Đã điểm danh hôm nay!
                 </button>
               )}
               {!todayCheckIn && role === 'phuc' && (

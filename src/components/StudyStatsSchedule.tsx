@@ -850,12 +850,26 @@ export function StudyStatsSchedule({
                 className="polaroid text-left cursor-pointer hover:scale-[1.03] transition-transform"
               >
                 <div className="washi-tape" />
-                <div className="aspect-[4/3] rounded-lg overflow-hidden bg-pink-50">
-                  <img
-                    src={ci.photoDataUrl}
-                    alt={ci.caption}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="aspect-[4/3] rounded-lg overflow-hidden bg-gradient-to-br from-pink-50 via-violet-50 to-amber-50 flex items-center justify-center">
+                  {ci.photoDataUrl ? (
+                    <img
+                      src={ci.photoDataUrl}
+                      alt={ci.caption}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="p-3 text-center space-y-1.5">
+                      <div className="text-2xl leading-none">💬</div>
+                      {ci.question && (
+                        <div className="text-[10px] font-semibold text-violet-700 line-clamp-2 leading-tight">
+                          {ci.question}
+                        </div>
+                      )}
+                      <div className="text-[11px] font-display font-bold text-rose-900 line-clamp-2">
+                        “{ci.caption}”
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="mt-2 px-1 space-y-0.5">
                   <div className="text-[11px] font-bold text-rose-900 line-clamp-1">
@@ -891,11 +905,20 @@ export function StudyStatsSchedule({
             >
               <X className="w-5 h-5" />
             </button>
-            <img
-              src={activePhoto.photoDataUrl}
-              alt={activePhoto.caption}
-              className="w-full max-h-[68vh] object-contain rounded-2xl bg-pink-50"
-            />
+            {activePhoto.photoDataUrl ? (
+              <img
+                src={activePhoto.photoDataUrl}
+                alt={activePhoto.caption}
+                className="w-full max-h-[68vh] object-contain rounded-2xl bg-pink-50"
+              />
+            ) : (
+              <div className="rounded-2xl bg-gradient-to-br from-pink-50 via-violet-50 to-amber-50 border border-pink-200 p-6 text-center space-y-2">
+                <div className="text-4xl">💬</div>
+                {activePhoto.question && (
+                  <p className="text-xs font-semibold text-violet-700">{activePhoto.question}</p>
+                )}
+              </div>
+            )}
             <p className="font-display font-bold text-rose-900 px-1">{activePhoto.caption}</p>
           </div>
         </div>

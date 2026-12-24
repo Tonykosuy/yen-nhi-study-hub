@@ -176,7 +176,7 @@ export function CoupleChat({
                   partnerOnline ? (
                     <span className="text-emerald-600 font-bold">🟢 {partnerName} đang online</span>
                   ) : (
-                    <span>⚪ {partnerName} offline • sync trực tiếp 3s</span>
+                    <span>⚪ {partnerName} offline • sync siêu tốc 2,5s</span>
                   )
                 ) : (
                   'Phúc 💙 ↔ Nhi 💖 • Gửi ảnh, sticker & lời thương'
@@ -238,7 +238,7 @@ export function CoupleChat({
           </div>
         ) : (
           <div className="bg-emerald-50/80 border-b border-emerald-100 px-4 py-1 text-[10.5px] font-semibold text-emerald-700 flex items-center justify-between gap-2">
-            <span>⚡ Đồng bộ trực tiếp Google Sheets mỗi 3 giây</span>
+            <span>⚡ Đồng bộ trực tiếp Google Sheets siêu tốc (2,5 giây)</span>
             {syncStatus === 'syncing' && <span>Đang cập nhật...</span>}
           </div>
         )}
