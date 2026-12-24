@@ -8,6 +8,7 @@ import {
   Droplets,
   Film,
   Heart,
+  HeartPulse,
   MapPin,
   Music2,
   Pause,
@@ -23,8 +24,10 @@ import { FOCUS_DURATION_SEC } from '../hooks/useWellnessTimers';
 import { formatMMSS } from './Overlays';
 import { todayKey } from '../hooks/useStudyStore';
 import { haversineKm } from './LocationTracker';
+import { formatLitersVi, getCycleDayInfo } from '../utils/cycleEngine';
 import type {
   CoupleMeta,
+  CycleHealthData,
   DailyWellness,
   PartnerLocation,
   PartnerStatus,
@@ -62,10 +65,12 @@ interface CuteWidgetsGridProps {
   onQuickAddTodo: (title: string) => void;
   locations: { nhi?: PartnerLocation; phuc?: PartnerLocation };
   togetherRoom: TogetherRoom;
+  cycleHealth: CycleHealthData;
   onOpenStats: () => void;
   onOpenTogether: () => void;
   onOpenLocation: () => void;
   onOpenLove: () => void;
+  onOpenHealth: (tab?: 'overview' | 'log') => void;
 }
 
 const MOODS = ['😊 Vui', '🔥 Cháy', '🥺 Mệt', '😴 Buồn ngủ', '🥰 Nhớ anh'];
@@ -111,12 +116,18 @@ export function CuteWidgetsGrid({
   onQuickAddTodo,
   locations,
   togetherRoom,
+  cycleHealth,
   onOpenStats,
   onOpenTogether,
   onOpenLocation,
   onOpenLove,
+  onOpenHealth,
 }: CuteWidgetsGridProps) {
   const today = todayKey();
+  const cycleToday = getCycleDayInfo(today, cycleHealth.periods, cycleHealth.settings);
+  const waterMlToday = cycleHealth.dailyLogs[today]?.waterMl ?? wellnessToday.waterCups * (cycleHealth.settings.waterCupMl || 250);
+  const waterGoalMl = cycleHealth.settings.waterGoalMl || 2250;
+  const canSeeCycle = role !== 'phuc' || cycleHealth.settings.shareCyclePhase;
   const jsDay = new Date().getDay();
   const vnDay = jsDay === 0 ? 7 : jsDay;
 
@@ -711,6 +722,55 @@ export function CuteWidgetsGrid({
             </div>
             <ChevronRight className="w-4 h-4 text-pink-400 shrink-0" />
           </button>
+        </div>
+
+        {/* WIDGET 8: CHU KỲ & SỨC KHỎE NHANH */}
+        <div className="cute-card p-4 sm:p-5 md:col-span-2 lg:col-span-3 min-w-0 overflow-hidden bg-gradient-to-r from-rose-50 via-white to-fuchsia-50/70 border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 text-white flex items-center justify-center shadow-sm shrink-0">
+              <HeartPulse className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-display font-bold text-sm sm:text-base text-rose-950">
+                  Chu kỳ & Sức khỏe
+                </span>
+                {canSeeCycle && cycleToday.cycleDay ? (
+                  <span className="text-[11px] font-bold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">
+                    Ngày chu kỳ {cycleToday.cycleDay} • {cycleToday.phaseEmoji} {cycleToday.phaseLabel}
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-xs text-rose-700/85 mt-0.5">
+                {!canSeeCycle
+                  ? 'Đang ở chế độ riêng tư của Nhi'
+                  : cycleToday.isLate
+                    ? `Trễ kỳ ${cycleToday.lateDays} ngày • Nước: ${formatLitersVi(waterMlToday)} / ${formatLitersVi(waterGoalMl)} L`
+                    : cycleToday.daysUntilNextPeriod !== null && cycleToday.daysUntilNextPeriod > 0
+                      ? `Còn ${cycleToday.daysUntilNextPeriod} ngày đến kỳ tiếp • Nước: ${formatLitersVi(waterMlToday)} / ${formatLitersVi(waterGoalMl)} L`
+                      : `Nước hôm nay: ${formatLitersVi(waterMlToday)} / ${formatLitersVi(waterGoalMl)} L • Bấm để theo dõi chu kỳ & triệu chứng`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenHealth('log')}
+              className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-rose-400 to-pink-500 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Ghi nhận
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenHealth('overview')}
+              className="cute-btn inline-flex items-center gap-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold px-4 py-2 rounded-xl cursor-pointer"
+            >
+              Mở Sức khỏe
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </section>

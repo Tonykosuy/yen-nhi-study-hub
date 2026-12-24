@@ -30,6 +30,7 @@ import type { PackProgress, QuizAttempt, QuizMode, QuizQuestion, StudyPack } fro
 interface QuizViewProps {
   pack: StudyPack;
   progress?: PackProgress;
+  onRecordSingleAnswer?: (questionId: string, isCorrect: boolean) => void;
   onRecordAttempt: (attempt: QuizAttempt, answeredCorrectIds: string[]) => void;
 }
 
@@ -74,7 +75,7 @@ function buildStageChunks(total: number, chunkSize = 50): StageChunk[] {
   return chunks;
 }
 
-export function QuizView({ pack, progress, onRecordAttempt }: QuizViewProps) {
+export function QuizView({ pack, progress, onRecordSingleAnswer, onRecordAttempt }: QuizViewProps) {
   const [phase, setPhase] = useState<Phase>('setup');
   const [mode, setMode] = useState<QuizMode>('practice');
   const [selectedStage, setSelectedStage] = useState<number>(0);
@@ -236,6 +237,9 @@ export function QuizView({ pack, progress, onRecordAttempt }: QuizViewProps) {
       isCorrect,
     };
 
+    // Persist every single answer immediately (no lost progress if closed mid-quiz!)
+    onRecordSingleAnswer?.(currentQuestion.id, isCorrect);
+
     if (mode === 'exam') {
       const nextAnswers = [...answers, record];
       setAnswers(nextAnswers);
@@ -329,7 +333,7 @@ export function QuizView({ pack, progress, onRecordAttempt }: QuizViewProps) {
                 Thiết lập lượt trắc nghiệm
               </h2>
               <p className="text-sm text-rose-700/80 mt-0.5">
-                Bộ này có <strong>{pack.quizzes.length} câu hỏi</strong>. Tiến trình từng câu được lưu tự động và đồng bộ lên GitHub cho em bé!
+                Bộ này có <strong>{pack.quizzes.length} câu hỏi</strong>. Tiến trình từng câu được lưu ngay tức thì và đồng bộ trực tiếp qua Google Sheets cho em bé!
               </p>
             </div>
           </div>
@@ -640,6 +644,11 @@ export function QuizView({ pack, progress, onRecordAttempt }: QuizViewProps) {
                   ⭐ Đã từng đúng
                 </span>
               )}
+              {answers.length > 0 && (
+                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full text-[11px]">
+                  ✓ Đã lưu {answers.length} câu
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               {combo >= 2 && (
@@ -655,7 +664,7 @@ export function QuizView({ pack, progress, onRecordAttempt }: QuizViewProps) {
               <button
                 onClick={() => (answers.length > 0 ? finishQuiz(answers) : setPhase('setup'))}
                 className="inline-flex items-center gap-1 text-rose-500 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1 rounded-full cursor-pointer"
-                title={answers.length > 0 ? 'Lưu kết quả các câu đã làm lên GitHub' : 'Quay lại'}
+                title={answers.length > 0 ? 'Lưu kết quả các câu đã làm lên Google Sheets' : 'Quay lại'}
               >
                 {answers.length > 0 ? (
                   <>

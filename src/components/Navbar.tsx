@@ -5,12 +5,13 @@ import {
   CloudOff,
   Film,
   Heart,
+  HeartHandshake,
+  HeartPulse,
   Home,
   Loader2,
   MapPin,
   MessageCircleHeart,
   Sparkles,
-  HeartHandshake,
 } from 'lucide-react';
 import { assetUrl, STICKERS } from '../data/memories';
 import type { AppView, SyncStatus, UserRole } from '../types/study';
@@ -23,7 +24,8 @@ interface NavbarProps {
   packCount: number;
   role: UserRole;
   onToggleRole: () => void;
-  chatCount: number;
+  unreadChatCount: number;
+  pendingOpsCount?: number;
 }
 
 export function Navbar({
@@ -34,7 +36,8 @@ export function Navbar({
   packCount,
   role,
   onToggleRole,
-  chatCount,
+  unreadChatCount,
+  pendingOpsCount = 0,
 }: NavbarProps) {
   const renderSyncBadge = () => {
     switch (syncStatus) {
@@ -46,14 +49,23 @@ export function Navbar({
         );
       case 'synced':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-full">
+          <span className="relative inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-full">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <Cloud className="w-3.5 h-3.5" />
+            {pendingOpsCount > 0 && (
+              <span className="text-[9px] font-bold bg-amber-400 text-white px-1 rounded-full">
+                {pendingOpsCount}
+              </span>
+            )}
           </span>
         );
       case 'error':
         return (
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-full">
             <AlertCircle className="w-3.5 h-3.5" />
+            {pendingOpsCount > 0 && (
+              <span className="text-[9px] font-bold">{pendingOpsCount}</span>
+            )}
           </span>
         );
       case 'idle':
@@ -118,6 +130,10 @@ export function Navbar({
               <BarChart3 className="w-3.5 h-3.5" />
               Lịch & Todo
             </button>
+            <button onClick={() => onNavigate('health')} className={navBtnClass(currentView === 'health')}>
+              <HeartPulse className="w-3.5 h-3.5" />
+              Sức khỏe
+            </button>
             <button onClick={() => onNavigate('love')} className={navBtnClass(currentView === 'love')}>
               <HeartHandshake className="w-3.5 h-3.5" />
               Hoạt động
@@ -133,9 +149,9 @@ export function Navbar({
             <button onClick={() => onNavigate('chat')} className={navBtnClass(currentView === 'chat')}>
               <MessageCircleHeart className="w-3.5 h-3.5" />
               Nhắn tin
-              {chatCount > 0 && (
-                <span className={`text-[10px] font-bold px-1.5 rounded-full ${currentView === 'chat' ? 'bg-white/25 text-white' : 'bg-pink-100 text-pink-600'}`}>
-                  {chatCount}
+              {unreadChatCount > 0 && (
+                <span className="text-[10px] font-bold px-1.5 rounded-full bg-rose-500 text-white animate-pulse">
+                  {unreadChatCount}
                 </span>
               )}
             </button>
@@ -161,7 +177,7 @@ export function Navbar({
             <button
               onClick={onOpenSync}
               className="cute-btn cursor-pointer"
-              title="Cài đặt đồng bộ GitHub"
+              title="Cài đặt đồng bộ Google Sheets thời gian thực"
             >
               {renderSyncBadge()}
             </button>
@@ -169,11 +185,11 @@ export function Navbar({
         </div>
       </header>
 
-      {/* Mobile / APK Bottom Nav */}
-      <nav className="lg:hidden fixed left-2.5 right-2.5 mobile-nav-safe z-40 bg-white/96 backdrop-blur-md border-2 border-pink-100 rounded-full px-1 py-1.5 shadow-xl shadow-pink-200/50 grid grid-cols-5 gap-0.5">
+      {/* Mobile / APK Bottom Nav (6 concise tabs incl. Sức khỏe) */}
+      <nav className="lg:hidden fixed left-2 right-2 mobile-nav-safe z-40 bg-white/96 backdrop-blur-md border-2 border-pink-100 rounded-full px-1 py-1.5 shadow-xl shadow-pink-200/50 grid grid-cols-6 gap-0.5">
         <button
           onClick={() => onNavigate('dashboard')}
-          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
             currentView === 'dashboard' || currentView === 'workspace' ? 'bg-pink-100 text-rose-700' : 'text-rose-800/65'
           }`}
         >
@@ -182,43 +198,55 @@ export function Navbar({
         </button>
         <button
           onClick={() => onNavigate('stats')}
-          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
             currentView === 'stats' ? 'bg-pink-100 text-rose-700' : 'text-rose-800/65'
           }`}
         >
           <BarChart3 className="w-4 h-4" />
-          Lịch & Todo
+          Lịch
+        </button>
+        <button
+          onClick={() => onNavigate('health')}
+          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
+            currentView === 'health'
+              ? 'bg-gradient-to-r from-rose-400 to-pink-500 text-white shadow-sm'
+              : 'text-rose-800/65'
+          }`}
+        >
+          <HeartPulse className="w-4 h-4" />
+          Sức khỏe
         </button>
         <button
           onClick={() => onNavigate('love')}
-          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
-            currentView === 'love'
-              ? 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-sm'
-              : 'text-rose-800/65'
+          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
+            currentView === 'love' ? 'bg-pink-100 text-rose-700' : 'text-rose-800/65'
           }`}
         >
           <HeartHandshake className="w-4 h-4" />
-          Hoạt động
+          Yêu
         </button>
         <button
           onClick={() => onNavigate('together')}
-          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
-            currentView === 'together'
-              ? 'bg-violet-100 text-violet-700'
-              : 'text-rose-800/65'
+          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
+            currentView === 'together' ? 'bg-violet-100 text-violet-700' : 'text-rose-800/65'
           }`}
         >
           <Film className="w-4 h-4" />
-          Xem chung
+          Xem
         </button>
         <button
           onClick={() => onNavigate('chat')}
-          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9.5px] font-semibold cursor-pointer ${
+          className={`relative flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[9px] font-semibold cursor-pointer ${
             currentView === 'chat' ? 'bg-pink-100 text-rose-700' : 'text-rose-800/65'
           }`}
         >
           <MessageCircleHeart className="w-4 h-4" />
           Nhắn tin
+          {unreadChatCount > 0 && (
+            <span className="absolute top-0.5 right-1.5 min-w-[14px] h-[14px] px-1 rounded-full bg-rose-500 text-white text-[8px] font-bold flex items-center justify-center">
+              {unreadChatCount}
+            </span>
+          )}
         </button>
       </nav>
     </>

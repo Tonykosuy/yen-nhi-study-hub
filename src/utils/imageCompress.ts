@@ -57,3 +57,21 @@ export function compressVideoFrame(
   const h = video.videoHeight || 480;
   return drawScaledToCanvas(video, w, h, maxDim, quality);
 }
+
+/**
+ * Smart compression tailored for Google Sheets chunk storage:
+ * tries sharp JPEG first and steps down gently so photos stay crisp
+ * while fitting cleanly into 1-2 chunks for fast multi-device sync.
+ */
+export async function compressImageSmart(
+  file: File,
+  maxDim = 560,
+  targetMaxChars = 42000
+): Promise<string> {
+  let result = await compressImageFile(file, maxDim, 0.72);
+  if (result.length <= targetMaxChars) return result;
+  result = await compressImageFile(file, Math.min(maxDim, 480), 0.6);
+  if (result.length <= targetMaxChars) return result;
+  result = await compressImageFile(file, 420, 0.5);
+  return result;
+}

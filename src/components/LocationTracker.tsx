@@ -194,14 +194,7 @@ export function LocationTracker({
     };
   }, [autoWatch, savePosition]);
 
-  // Poll partner location from GitHub every 30s
-  useEffect(() => {
-    if (!isSyncConfigured) return;
-    const t = window.setInterval(() => {
-      void onPullSync();
-    }, 30000);
-    return () => window.clearInterval(t);
-  }, [isSyncConfigured, onPullSync]);
+  // Real-time location polling is handled globally by useStudyStore (every 3s while on this view)
 
   // Init Leaflet map
   useEffect(() => {
@@ -313,7 +306,7 @@ export function LocationTracker({
             className="cute-btn inline-flex items-center gap-1.5 bg-white border border-sky-200 text-sky-700 text-xs font-bold px-3.5 py-2 rounded-full cursor-pointer shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-            Cập nhật từ GitHub
+            Cập nhật trực tiếp
           </button>
         ) : (
           <button

@@ -1,27 +1,52 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_SHEETS_ROOM_KEY, DEFAULT_SHEETS_SYNC_URL } from '../config/syncDefaults';
 import { SAMPLE_STUDY_PACK } from '../data/samplePack';
 import { TRIET_HOC_PACK, TRIET_HOC_PACK_ID } from '../data/trietHocPack';
 import {
-  isConfigValid,
+  defaultCycleSettings,
+  isConfigValid as isGitHubConfigValid,
   mergeAppData,
+  mergeCycleHealth,
   pullFromGitHub,
-  pushToGitHub,
 } from '../services/githubSync';
+import {
+  applyDeltaToAppData,
+  cleanConnectParamFromUrl,
+  coalesceOps,
+  extractConnectCodeFromLocation,
+  isSheetsConfigValid,
+  pollSheetsDelta,
+  pullFullFromSheets,
+  pushFullToSheets,
+  pushOpsToSheets,
+  sendTypingSignal,
+} from '../services/sheetsSync';
+import { playChime } from '../utils/soundEffects';
 import type {
   AppData,
+  AppView,
   BucketItem,
   ChatMessage,
   CoupleMeta,
+  CycleHealthData,
+  CyclePeriod,
+  CycleSettings,
+  DailyHealthLog,
   GitHubSyncConfig,
+  HealthReminder,
   LoveCoupon,
   MediaItem,
   PackProgress,
   PartnerLocation,
+  PartnerPresenceState,
   PartnerStatus,
   QuizAttempt,
   ScheduleItem,
   SharedMemory,
+  SheetsSyncConfig,
   StudyPack,
+  SyncChannelRevs,
+  SyncOp,
   SyncStatus,
   TodoItem,
   TogetherRoom,
@@ -29,8 +54,21 @@ import type {
 } from '../types/study';
 
 const DATA_STORAGE_KEY = 'yen_nhi_study_data_v1';
-const CONFIG_STORAGE_KEY = 'yen_nhi_github_config_v1';
+const LEGACY_GH_CONFIG_KEY = 'yen_nhi_github_config_v1';
+const SHEETS_CONFIG_KEY = 'yen_nhi_sheets_config_v1';
+const PENDING_OPS_KEY = 'yen_nhi_pending_ops_v1';
+const SYNC_REV_KEY = 'yen_nhi_sheets_rev_v1';
 const ROLE_STORAGE_KEY = 'yen_nhi_active_role_v1';
+const LAST_READ_CHAT_KEY = 'yen_nhi_last_read_chat_v1';
+const BROADCAST_CHANNEL_NAME = 'phuc_nhi_study_hub_v2';
+
+function makeOpId(): string {
+  return `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function makeOp(type: SyncOp['type'], payload: unknown, key?: string): SyncOp {
+  return { opId: makeOpId(), type, key, payload, createdAt: new Date().toISOString() };
+}
 
 export function todayKey(date = new Date()): string {
   const y = date.getFullYear();
@@ -118,7 +156,7 @@ function defaultTodos(): TodoItem[] {
     },
     {
       id: 'todo-2',
-      title: 'Uống đủ 8 ly nước hôm nay 💧',
+      title: 'Uống đủ 2,25 L nước hôm nay 💧',
       done: false,
       priority: 'normal',
       dueDate: todayKey(),
@@ -234,6 +272,39 @@ function defaultBucketList(): BucketItem[] {
   ];
 }
 
+function defaultHealthReminders(): HealthReminder[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'rem-oc-default',
+      type: 'oc',
+      label: 'Uống thuốc tránh thai đúng giờ',
+      time: '21:00',
+      enabled: false,
+      daysOfWeek: [],
+      updatedAt: now,
+    },
+    {
+      id: 'rem-water-default',
+      type: 'water',
+      label: 'Uống 1 ly nước ấm (250 ml)',
+      time: '10:00',
+      enabled: false,
+      daysOfWeek: [],
+      updatedAt: now,
+    },
+  ];
+}
+
+function defaultCycleHealth(): CycleHealthData {
+  return {
+    periods: [],
+    dailyLogs: {},
+    reminders: defaultHealthReminders(),
+    settings: defaultCycleSettings(),
+  };
+}
+
 function createInitialData(): AppData {
   return {
     version: 1,
@@ -247,7 +318,7 @@ function createInitialData(): AppData {
     progress: {},
     studyLogs: {},
     wellness: {
-      [todayKey()]: { waterCups: 0, waterGoal: 8, mood: '🥰 Nhớ anh' },
+      [todayKey()]: { waterCups: 0, waterGoal: 9, mood: '🥰 Nhớ anh' },
     },
     checkIns: [],
     chatMessages: defaultChatMessages(),
@@ -263,6 +334,8 @@ function createInitialData(): AppData {
     bucketList: defaultBucketList(),
     lovePoints: 120,
     coupleMeta: defaultCoupleMeta(),
+    cycleHealth: defaultCycleHealth(),
+    deletedIds: {},
   };
 }
 
@@ -283,11 +356,21 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
       )
     : [TRIET_HOC_PACK, ...rawPacks];
 
+  // Ensure sample pack exists too unless explicitly tombstoned
+  const deletedIds = parsed.deletedIds || {};
+  const hasSample = packs.some((p) => p && p.id === SAMPLE_STUDY_PACK.id);
+  const finalPacks =
+    !hasSample && !deletedIds[`pack:${SAMPLE_STUDY_PACK.id}`]
+      ? [...packs, SAMPLE_STUDY_PACK]
+      : packs;
+
+  const cycleHealth = mergeCycleHealth(parsed.cycleHealth, base.cycleHealth, deletedIds);
+
   return {
     version: 1,
     updatedAt: parsed.updatedAt || base.updatedAt,
     streak: parsed.streak || base.streak,
-    packs,
+    packs: finalPacks,
     progress: parsed.progress || {},
     studyLogs: parsed.studyLogs || {},
     wellness: parsed.wellness || base.wellness,
@@ -306,18 +389,21 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
         : base.chatMessages,
     schedule: Array.isArray(parsed.schedule) ? parsed.schedule : base.schedule,
     todos: Array.isArray(parsed.todos) ? parsed.todos : base.todos,
-    partnerStatuses: parsed.partnerStatuses?.nhi && parsed.partnerStatuses?.phuc
-      ? parsed.partnerStatuses
-      : base.partnerStatuses,
+    partnerStatuses:
+      parsed.partnerStatuses?.nhi && parsed.partnerStatuses?.phuc
+        ? parsed.partnerStatuses
+        : base.partnerStatuses,
     locations: parsed.locations || {},
     togetherRoom:
       parsed.togetherRoom && parsed.togetherRoom.currentUrl
         ? {
             ...base.togetherRoom,
             ...parsed.togetherRoom,
-            playlist: Array.isArray(parsed.togetherRoom.playlist) && parsed.togetherRoom.playlist.length > 0
-              ? parsed.togetherRoom.playlist
-              : base.togetherRoom.playlist,
+            playlist:
+              Array.isArray(parsed.togetherRoom.playlist) &&
+              parsed.togetherRoom.playlist.length > 0
+                ? parsed.togetherRoom.playlist
+                : base.togetherRoom.playlist,
           }
         : base.togetherRoom,
     sharedMemories: Array.isArray(parsed.sharedMemories) ? parsed.sharedMemories : [],
@@ -347,6 +433,8 @@ function normalizeLoadedData(parsed: Partial<AppData>): AppData {
           updatedAt: parsed.coupleMeta.updatedAt || base.coupleMeta.updatedAt,
         }
       : base.coupleMeta,
+    cycleHealth,
+    deletedIds,
   };
 }
 
@@ -362,6 +450,18 @@ function emptyProgress(): PackProgress {
   };
 }
 
+function emptyDailyHealthLog(date: string): DailyHealthLog {
+  return {
+    date,
+    sexActivities: [],
+    moods: [],
+    symptoms: [],
+    discharge: [],
+    otherMeds: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 function loadLocalData(): AppData {
   try {
     const raw = localStorage.getItem(DATA_STORAGE_KEY);
@@ -374,9 +474,41 @@ function loadLocalData(): AppData {
   }
 }
 
-function loadSyncConfig(): GitHubSyncConfig {
+function loadSheetsConfig(): SheetsSyncConfig {
   try {
-    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+    const fromUrl = extractConnectCodeFromLocation();
+    if (fromUrl) {
+      return fromUrl;
+    }
+    const raw = localStorage.getItem(SHEETS_CONFIG_KEY);
+    if (!raw) {
+      return {
+        webAppUrl: DEFAULT_SHEETS_SYNC_URL,
+        roomKey: DEFAULT_SHEETS_ROOM_KEY,
+        autoSync: true,
+        pollIntervalMs: 3000,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<SheetsSyncConfig>;
+    return {
+      webAppUrl: parsed.webAppUrl ?? DEFAULT_SHEETS_SYNC_URL,
+      roomKey: parsed.roomKey ?? DEFAULT_SHEETS_ROOM_KEY,
+      autoSync: parsed.autoSync ?? true,
+      pollIntervalMs: parsed.pollIntervalMs ?? 3000,
+    };
+  } catch {
+    return {
+      webAppUrl: DEFAULT_SHEETS_SYNC_URL,
+      roomKey: DEFAULT_SHEETS_ROOM_KEY,
+      autoSync: true,
+      pollIntervalMs: 3000,
+    };
+  }
+}
+
+function loadLegacyGithubConfig(): GitHubSyncConfig {
+  try {
+    const raw = localStorage.getItem(LEGACY_GH_CONFIG_KEY);
     if (!raw) {
       return {
         owner: 'Tonykosuy',
@@ -384,7 +516,7 @@ function loadSyncConfig(): GitHubSyncConfig {
         branch: 'main',
         filePath: 'data/yen-nhi-study-data.json',
         token: '',
-        autoSync: true,
+        autoSync: false,
       };
     }
     const parsed = JSON.parse(raw) as Partial<GitHubSyncConfig>;
@@ -394,7 +526,7 @@ function loadSyncConfig(): GitHubSyncConfig {
       branch: parsed.branch ?? 'main',
       filePath: parsed.filePath ?? 'data/yen-nhi-study-data.json',
       token: parsed.token ?? '',
-      autoSync: parsed.autoSync ?? true,
+      autoSync: false,
     };
   } catch {
     return {
@@ -403,8 +535,30 @@ function loadSyncConfig(): GitHubSyncConfig {
       branch: 'main',
       filePath: 'data/yen-nhi-study-data.json',
       token: '',
-      autoSync: true,
+      autoSync: false,
     };
+  }
+}
+
+function loadPendingOps(): SyncOp[] {
+  try {
+    const raw = localStorage.getItem(PENDING_OPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadSyncCursor(): { rev: number; channelRevs: SyncChannelRevs } {
+  try {
+    const raw = localStorage.getItem(SYNC_REV_KEY);
+    if (!raw) return { rev: 0, channelRevs: {} };
+    const parsed = JSON.parse(raw) as { rev?: number; channelRevs?: SyncChannelRevs };
+    return { rev: Number(parsed.rev || 0), channelRevs: parsed.channelRevs || {} };
+  } catch {
+    return { rev: 0, channelRevs: {} };
   }
 }
 
@@ -414,6 +568,14 @@ function loadRole(): UserRole {
     return r === 'phuc' ? 'phuc' : 'nhi';
   } catch {
     return 'nhi';
+  }
+}
+
+function loadLastReadChatAt(): string {
+  try {
+    return localStorage.getItem(LAST_READ_CHAT_KEY) || '';
+  } catch {
+    return '';
   }
 }
 
@@ -430,21 +592,35 @@ function bumpStreak(streak: AppData['streak']): AppData['streak'] {
   return { current: 1, best: Math.max(streak.best || 0, 1), lastStudyDate: today };
 }
 
-export function useStudyStore() {
+export function useStudyStore(activeView: AppView = 'dashboard') {
   const [data, setData] = useState<AppData>(loadLocalData);
   const [role, setRoleState] = useState<UserRole>(loadRole);
-  const [syncConfig, setSyncConfig] = useState<GitHubSyncConfig>(loadSyncConfig);
+  const [sheetsConfig, setSheetsConfig] = useState<SheetsSyncConfig>(loadSheetsConfig);
+  const [legacyGithubConfig, setLegacyGithubConfig] =
+    useState<GitHubSyncConfig>(loadLegacyGithubConfig);
+  const [pendingOps, setPendingOps] = useState<SyncOp[]>(loadPendingOps);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
-    isConfigValid(loadSyncConfig()) ? 'idle' : 'offline'
+    isSheetsConfigValid(loadSheetsConfig()) ? 'idle' : 'offline'
   );
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncRev, setSyncRev] = useState<number>(() => loadSyncCursor().rev);
+  const [partnerPresence, setPartnerPresence] = useState<PartnerPresenceState>({});
+  const [lastReadChatAt, setLastReadChatAt] = useState<string>(loadLastReadChatAt);
+  const [connectBanner, setConnectBanner] = useState<string | null>(null);
 
   const dataRef = useRef<AppData>(data);
-  const configRef = useRef<GitHubSyncConfig>(syncConfig);
-  const shaRef = useRef<string | null>(null);
-  const pushTimerRef = useRef<number | null>(null);
-  const didInitialPullRef = useRef(false);
+  const roleRef = useRef<UserRole>(role);
+  const viewRef = useRef<AppView>(activeView);
+  const sheetsConfigRef = useRef<SheetsSyncConfig>(sheetsConfig);
+  const pendingOpsRef = useRef<SyncOp[]>(pendingOps);
+  const cursorRef = useRef<{ rev: number; channelRevs: SyncChannelRevs }>(loadSyncCursor());
+  const flushTimerRef = useRef<number | null>(null);
+  const isFlushingRef = useRef(false);
+  const isPollingRef = useRef(false);
+  const didInitialSyncRef = useRef(false);
+  const seenChatIdsRef = useRef<Set<string>>(new Set(data.chatMessages.map((m) => m.id)));
+  const bcRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     dataRef.current = data;
@@ -456,16 +632,105 @@ export function useStudyStore() {
   }, [data]);
 
   useEffect(() => {
-    configRef.current = syncConfig;
+    roleRef.current = role;
+  }, [role]);
+
+  useEffect(() => {
+    viewRef.current = activeView;
+  }, [activeView]);
+
+  useEffect(() => {
+    sheetsConfigRef.current = sheetsConfig;
     try {
-      localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(syncConfig));
+      localStorage.setItem(SHEETS_CONFIG_KEY, JSON.stringify(sheetsConfig));
     } catch {
-      // Ignore storage errors
+      // Ignore
     }
-  }, [syncConfig]);
+  }, [sheetsConfig]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LEGACY_GH_CONFIG_KEY, JSON.stringify(legacyGithubConfig));
+    } catch {
+      // Ignore
+    }
+  }, [legacyGithubConfig]);
+
+  useEffect(() => {
+    pendingOpsRef.current = pendingOps;
+    try {
+      localStorage.setItem(PENDING_OPS_KEY, JSON.stringify(pendingOps));
+    } catch {
+      // Ignore
+    }
+  }, [pendingOps]);
+
+  const persistCursor = useCallback((rev: number, channelRevs?: SyncChannelRevs) => {
+    const next = {
+      rev: Math.max(rev || 0, cursorRef.current.rev || 0),
+      channelRevs: channelRevs ? { ...cursorRef.current.channelRevs, ...channelRevs } : cursorRef.current.channelRevs,
+    };
+    cursorRef.current = next;
+    setSyncRev(next.rev);
+    try {
+      localStorage.setItem(SYNC_REV_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  // Mark chat messages read when viewing Chat
+  useEffect(() => {
+    if (activeView === 'chat') {
+      const latest = data.chatMessages[data.chatMessages.length - 1]?.timestamp || new Date().toISOString();
+      if (latest > lastReadChatAt) {
+        setLastReadChatAt(latest);
+        try {
+          localStorage.setItem(LAST_READ_CHAT_KEY, latest);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [activeView, data.chatMessages, lastReadChatAt]);
+
+  // Same-device instant multi-tab sync via BroadcastChannel
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+    bcRef.current = ch;
+    ch.onmessage = (evt) => {
+      const payload = evt.data as { type?: string; data?: AppData } | undefined;
+      if (payload?.type === 'DATA_UPDATE' && payload.data) {
+        const merged = mergeAppData(payload.data, dataRef.current);
+        dataRef.current = merged;
+        setData(merged);
+      }
+    };
+    return () => {
+      ch.close();
+      bcRef.current = null;
+    };
+  }, []);
+
+  const notifyIncomingMessages = useCallback((nextData: AppData) => {
+    let hasNewFromPartner = false;
+    for (const m of nextData.chatMessages) {
+      if (!seenChatIdsRef.current.has(m.id)) {
+        seenChatIdsRef.current.add(m.id);
+        if (m.sender !== roleRef.current) {
+          hasNewFromPartner = true;
+        }
+      }
+    }
+    if (hasNewFromPartner) {
+      playChime('message');
+    }
+  }, []);
 
   const setRole = useCallback((next: UserRole) => {
     setRoleState(next);
+    roleRef.current = next;
     try {
       localStorage.setItem(ROLE_STORAGE_KEY, next);
     } catch {
@@ -473,198 +738,451 @@ export function useStudyStore() {
     }
   }, []);
 
-  const pushNow = useCallback(async (overrideConfig?: GitHubSyncConfig) => {
-    const cfg = overrideConfig ?? configRef.current;
-    if (!isConfigValid(cfg)) {
+  const flushOps = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const cfg = sheetsConfigRef.current;
+    if (!isSheetsConfigValid(cfg)) {
       setSyncStatus('offline');
-      return { ok: false, message: 'Chưa cấu hình GitHub Sync.' };
+      return { ok: false, message: 'Chưa kết nối Google Sheets.' };
     }
+    if (isFlushingRef.current) return { ok: true, message: 'Đang đồng bộ...' };
+    const snapshot = coalesceOps(pendingOpsRef.current);
+    if (snapshot.length === 0) return { ok: true, message: 'Đã đồng bộ mới nhất.' };
+
+    // Replace queue with coalesced ids tracking
+    const sentOpIds = new Set(pendingOpsRef.current.map((o) => o.opId));
+    isFlushingRef.current = true;
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      const { sha, mergedData } = await pushToGitHub(cfg, dataRef.current, shaRef.current);
-      shaRef.current = sha;
-      setData(mergedData);
-      dataRef.current = mergedData;
-      const now = new Date().toISOString();
-      setLastSyncedAt(now);
+      const res = await pushOpsToSheets(cfg, roleRef.current, snapshot, viewRef.current);
+      persistCursor(res.rev, res.channelRevs);
+      if (res.presence) setPartnerPresence(res.presence);
+
+      setPendingOps((prev) => prev.filter((o) => !sentOpIds.has(o.opId)));
+      pendingOpsRef.current = pendingOpsRef.current.filter((o) => !sentOpIds.has(o.opId));
+      setLastSyncedAt(new Date().toISOString());
       setSyncStatus('synced');
-      return { ok: true, message: 'Đã lưu lên GitHub thành công! 💖' };
+      return { ok: true, message: 'Đã lưu lên Google Sheets theo thời gian thực! ⚡' };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Đồng bộ thất bại.';
+      const msg = err instanceof Error ? err.message : 'Chưa gửi được dữ liệu lên Google Sheets.';
       setSyncError(msg);
       setSyncStatus('error');
       return { ok: false, message: msg };
+    } finally {
+      isFlushingRef.current = false;
     }
-  }, []);
+  }, [persistCursor]);
 
-  const pullNow = useCallback(async (overrideConfig?: GitHubSyncConfig) => {
-    const cfg = overrideConfig ?? configRef.current;
-    if (!isConfigValid(cfg)) {
-      setSyncStatus('offline');
-      return { ok: false, message: 'Chưa cấu hình GitHub Sync.' };
-    }
-    setSyncStatus('syncing');
-    setSyncError(null);
-    try {
-      const remote = await pullFromGitHub(cfg);
-      shaRef.current = remote.sha;
-      if (remote.data) {
-        const merged = mergeAppData(normalizeLoadedData(remote.data), dataRef.current);
-        setData(merged);
-        dataRef.current = merged;
-        const now = new Date().toISOString();
-        setLastSyncedAt(now);
-        setSyncStatus('synced');
-        return { ok: true, message: 'Đã tải & gộp dữ liệu mới nhất từ GitHub! ✨' };
-      }
-      setSyncStatus('idle');
-      return {
-        ok: true,
-        message: 'File dữ liệu chưa có trên GitHub — bấm "Lưu lên GitHub" để khởi tạo nhé!',
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không tải được dữ liệu từ GitHub.';
-      setSyncError(msg);
-      setSyncStatus('error');
-      return { ok: false, message: msg };
-    }
-  }, []);
-
-  const scheduleAutoPush = useCallback(
-    (delayMs = 2000) => {
-      const cfg = configRef.current;
-      if (!cfg.autoSync || !isConfigValid(cfg)) return;
-      if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
-      pushTimerRef.current = window.setTimeout(() => {
-        void pushNow();
+  const scheduleFlush = useCallback(
+    (delayMs = 550) => {
+      const cfg = sheetsConfigRef.current;
+      if (!cfg.autoSync || !isSheetsConfigValid(cfg)) return;
+      if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = window.setTimeout(() => {
+        void flushOps();
       }, delayMs);
     },
-    [pushNow]
+    [flushOps]
   );
 
-  useEffect(() => {
-    if (didInitialPullRef.current) return;
-    didInitialPullRef.current = true;
-    if (isConfigValid(configRef.current)) {
-      void pullNow();
+  const enqueueOps = useCallback(
+    (ops: SyncOp[], flushDelay = 550) => {
+      if (ops.length === 0) return;
+      setPendingOps((prev) => {
+        const merged = coalesceOps([...prev, ...ops]);
+        pendingOpsRef.current = merged;
+        return merged;
+      });
+      scheduleFlush(flushDelay);
+    },
+    [scheduleFlush]
+  );
+
+  const pullNow = useCallback(
+    async (overrideConfig?: SheetsSyncConfig) => {
+      const cfg = overrideConfig ?? sheetsConfigRef.current;
+      if (!isSheetsConfigValid(cfg)) {
+        setSyncStatus('offline');
+        return { ok: false, message: 'Chưa cấu hình URL Google Sheets Apps Script.' };
+      }
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        const res = await pullFullFromSheets(cfg, roleRef.current, viewRef.current);
+        persistCursor(res.rev, res.channelRevs);
+        setPartnerPresence(res.presence || {});
+
+        if (res.data && Object.keys(res.data).length > 0) {
+          const normalizedRemote: Partial<AppData> = {
+            ...res.data,
+            cycleHealth: res.data.cycleHealth
+              ? {
+                  periods: res.data.cycleHealth.periods ?? dataRef.current.cycleHealth.periods,
+                  dailyLogs:
+                    res.data.cycleHealth.dailyLogs ?? dataRef.current.cycleHealth.dailyLogs,
+                  reminders:
+                    res.data.cycleHealth.reminders ?? dataRef.current.cycleHealth.reminders,
+                  settings:
+                    res.data.cycleHealth.settings ?? dataRef.current.cycleHealth.settings,
+                }
+              : undefined,
+          };
+          const merged = mergeAppData(normalizedRemote, dataRef.current);
+          notifyIncomingMessages(merged);
+          dataRef.current = merged;
+          setData(merged);
+          bcRef.current?.postMessage({ type: 'DATA_UPDATE', data: merged });
+        }
+        setLastSyncedAt(new Date().toISOString());
+        setSyncStatus('synced');
+        return { ok: true, message: 'Đã tải & gộp dữ liệu mới nhất từ Google Sheets! ⚡' };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Không tải được dữ liệu từ Google Sheets.';
+        setSyncError(msg);
+        setSyncStatus('error');
+        return { ok: false, message: msg };
+      }
+    },
+    [notifyIncomingMessages, persistCursor]
+  );
+
+  const pushFullNow = useCallback(
+    async (overrideConfig?: SheetsSyncConfig) => {
+      const cfg = overrideConfig ?? sheetsConfigRef.current;
+      if (!isSheetsConfigValid(cfg)) {
+        setSyncStatus('offline');
+        return { ok: false, message: 'Chưa cấu hình URL Google Sheets Apps Script.' };
+      }
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        const res = await pushFullToSheets(cfg, roleRef.current, dataRef.current, viewRef.current);
+        persistCursor(res.rev, res.channelRevs);
+        setPartnerPresence(res.presence || {});
+        if (res.data && Object.keys(res.data).length > 0) {
+          const merged = mergeAppData(res.data, dataRef.current);
+          notifyIncomingMessages(merged);
+          dataRef.current = merged;
+          setData(merged);
+          bcRef.current?.postMessage({ type: 'DATA_UPDATE', data: merged });
+        }
+        setPendingOps([]);
+        pendingOpsRef.current = [];
+        setLastSyncedAt(new Date().toISOString());
+        setSyncStatus('synced');
+        return { ok: true, message: 'Đã đẩy & đồng bộ toàn bộ lên Google Sheets! 💖' };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Đồng bộ toàn bộ thất bại.';
+        setSyncError(msg);
+        setSyncStatus('error');
+        return { ok: false, message: msg };
+      }
+    },
+    [notifyIncomingMessages, persistCursor]
+  );
+
+  const pollOnce = useCallback(async () => {
+    const cfg = sheetsConfigRef.current;
+    if (!isSheetsConfigValid(cfg) || isPollingRef.current) return;
+    if (document.visibilityState === 'hidden') return;
+
+    // First flush any queued offline ops
+    if (pendingOpsRef.current.length > 0 && !isFlushingRef.current) {
+      await flushOps();
     }
-    return () => {
-      if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+
+    isPollingRef.current = true;
+    try {
+      const res = await pollSheetsDelta(cfg, {
+        sinceRev: cursorRef.current.rev,
+        channelRevs: cursorRef.current.channelRevs,
+        role: roleRef.current,
+        view: viewRef.current,
+      });
+      setPartnerPresence(res.presence || {});
+      if (res.changed && res.delta) {
+        const merged = applyDeltaToAppData(dataRef.current, res.delta);
+        notifyIncomingMessages(merged);
+        dataRef.current = merged;
+        setData(merged);
+        bcRef.current?.postMessage({ type: 'DATA_UPDATE', data: merged });
+      }
+      persistCursor(res.rev, res.channelRevs);
+      setLastSyncedAt(new Date().toISOString());
+      setSyncError(null);
+      if (!isFlushingRef.current) setSyncStatus('synced');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Mất kết nối tạm thời.';
+      setSyncError(msg);
+      if (!isFlushingRef.current) setSyncStatus('error');
+    } finally {
+      isPollingRef.current = false;
+    }
+  }, [flushOps, notifyIncomingMessages, persistCursor]);
+
+  // Handle Magic Invite URL (?connect=NHI-SHEET:...) + initial pull on mount
+  useEffect(() => {
+    if (didInitialSyncRef.current) return;
+    didInitialSyncRef.current = true;
+
+    const fromUrl = extractConnectCodeFromLocation();
+    if (fromUrl) {
+      cleanConnectParamFromUrl();
+      setSheetsConfig(fromUrl);
+      sheetsConfigRef.current = fromUrl;
+      cursorRef.current = { rev: 0, channelRevs: {} };
+      setConnectBanner('Đã tự động kết nối Google Sheets thời gian thực từ link mời! 💖');
+      void pullNow(fromUrl);
+      return;
+    }
+
+    if (isSheetsConfigValid(sheetsConfigRef.current)) {
+      if (pendingOpsRef.current.length > 0) {
+        void flushOps().then(() => pullNow());
+      } else {
+        void pullNow();
+      }
+    }
+  }, [flushOps, pullNow]);
+
+  // Adaptive real-time polling loop + online/visibility hooks
+  useEffect(() => {
+    const isRealtimeView =
+      activeView === 'chat' || activeView === 'together' || activeView === 'location';
+    const intervalMs = isRealtimeView ? 3000 : 6000;
+
+    if (!isSheetsConfigValid(sheetsConfig)) return;
+
+    const timer = window.setInterval(() => {
+      void pollOnce();
+    }, intervalMs);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pollOnce();
+      }
     };
-  }, [pullNow]);
+    const onOnline = () => {
+      void flushOps().then(() => pollOnce());
+    };
+
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    window.addEventListener('online', onOnline);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [activeView, flushOps, pollOnce, sheetsConfig]);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+    };
+  }, []);
+
+  const notifyTyping = useCallback((isTyping: boolean) => {
+    const cfg = sheetsConfigRef.current;
+    if (!isSheetsConfigValid(cfg)) return;
+    void sendTypingSignal(cfg, roleRef.current, isTyping, viewRef.current).then((presence) => {
+      if (presence) setPartnerPresence(presence);
+    });
+  }, []);
 
   const mutateData = useCallback(
-    (updater: (prev: AppData) => AppData, shouldBumpStreak = true, pushDelay = 1800) => {
+    (
+      updater: (prev: AppData) => AppData,
+      buildOps?: (next: AppData, prev: AppData) => SyncOp[],
+      shouldBumpStreak = true,
+      flushDelay = 550
+    ) => {
       setData((prev) => {
-        const next = updater(prev);
-        return {
-          ...next,
-          updatedAt: new Date().toISOString(),
-          streak: shouldBumpStreak ? bumpStreak(next.streak) : next.streak,
+        const rawNext = updater(prev);
+        const now = new Date().toISOString();
+        const next: AppData = {
+          ...rawNext,
+          updatedAt: now,
+          streak: shouldBumpStreak ? bumpStreak(rawNext.streak) : rawNext.streak,
         };
+        dataRef.current = next;
+        bcRef.current?.postMessage({ type: 'DATA_UPDATE', data: next });
+
+        const ops = buildOps ? buildOps(next, prev) : [];
+        if (shouldBumpStreak) {
+          ops.push(makeOp('meta_patch', { streak: next.streak }));
+        }
+        if (ops.length > 0) {
+          // Queue outside React reducer synchronously via microtask
+          queueMicrotask(() => enqueueOps(ops, flushDelay));
+        }
+        return next;
       });
-      scheduleAutoPush(pushDelay);
     },
-    [scheduleAutoPush]
+    [enqueueOps]
   );
 
   // Study packs
   const addPack = useCallback(
     (pack: StudyPack) => {
-      mutateData((prev) => ({ ...prev, packs: [pack, ...prev.packs] }), false);
+      mutateData(
+        (prev) => ({ ...prev, packs: [pack, ...prev.packs] }),
+        () => [makeOp('pack_upsert', pack, pack.id)],
+        false,
+        400
+      );
     },
     [mutateData]
   );
 
   const deletePack = useCallback(
     (packId: string) => {
-      mutateData((prev) => {
-        const nextProgress = { ...prev.progress };
-        delete nextProgress[packId];
-        return {
-          ...prev,
-          packs: prev.packs.filter((p) => p.id !== packId),
-          progress: nextProgress,
-        };
-      }, false);
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const nextProgress = { ...prev.progress };
+          delete nextProgress[packId];
+          return {
+            ...prev,
+            packs: prev.packs.filter((p) => p.id !== packId),
+            progress: nextProgress,
+            deletedIds: { ...(prev.deletedIds || {}), [`pack:${packId}`]: now },
+          };
+        },
+        () => [makeOp('pack_delete', { id: packId }, packId)],
+        false,
+        400
+      );
     },
     [mutateData]
   );
 
   const toggleLessonComplete = useCallback(
     (packId: string, lessonId: string) => {
-      mutateData((prev) => {
-        const cur = prev.progress[packId] || emptyProgress();
-        const exists = cur.completedLessonIds.includes(lessonId);
-        const completedLessonIds = exists
-          ? cur.completedLessonIds.filter((id) => id !== lessonId)
-          : [...cur.completedLessonIds, lessonId];
-        return {
-          ...prev,
-          progress: {
-            ...prev.progress,
-            [packId]: { ...cur, completedLessonIds, lastStudiedAt: new Date().toISOString() },
-          },
-        };
-      }, true);
+      mutateData(
+        (prev) => {
+          const cur = prev.progress[packId] || emptyProgress();
+          const exists = cur.completedLessonIds.includes(lessonId);
+          const completedLessonIds = exists
+            ? cur.completedLessonIds.filter((id) => id !== lessonId)
+            : [...cur.completedLessonIds, lessonId];
+          return {
+            ...prev,
+            progress: {
+              ...prev.progress,
+              [packId]: { ...cur, completedLessonIds, lastStudiedAt: new Date().toISOString() },
+            },
+          };
+        },
+        (next) => [makeOp('progress_upsert', next.progress[packId], packId)],
+        true,
+        550
+      );
     },
     [mutateData]
   );
 
   const rateFlashcard = useCallback(
     (packId: string, cardId: string, rating: 'mastered' | 'review') => {
-      mutateData((prev) => {
-        const cur = prev.progress[packId] || emptyProgress();
-        const mastered = cur.masteredFlashcardIds.filter((id) => id !== cardId);
-        const review = cur.reviewFlashcardIds.filter((id) => id !== cardId);
-        if (rating === 'mastered') mastered.push(cardId);
-        else review.push(cardId);
-        return {
-          ...prev,
-          progress: {
-            ...prev.progress,
-            [packId]: {
-              ...cur,
-              masteredFlashcardIds: mastered,
-              reviewFlashcardIds: review,
-              lastStudiedAt: new Date().toISOString(),
+      mutateData(
+        (prev) => {
+          const cur = prev.progress[packId] || emptyProgress();
+          const mastered = cur.masteredFlashcardIds.filter((id) => id !== cardId);
+          const review = cur.reviewFlashcardIds.filter((id) => id !== cardId);
+          if (rating === 'mastered') mastered.push(cardId);
+          else review.push(cardId);
+          return {
+            ...prev,
+            progress: {
+              ...prev.progress,
+              [packId]: {
+                ...cur,
+                masteredFlashcardIds: mastered,
+                reviewFlashcardIds: review,
+                lastStudiedAt: new Date().toISOString(),
+              },
             },
-          },
-        };
-      }, true);
+          };
+        },
+        (next) => [makeOp('progress_upsert', next.progress[packId], packId)],
+        true,
+        550
+      );
+    },
+    [mutateData]
+  );
+
+  // Real-time per-question quiz persistence (prevents losing progress mid-quiz!)
+  const recordSingleQuizAnswer = useCallback(
+    (packId: string, questionId: string, isCorrect: boolean) => {
+      mutateData(
+        (prev) => {
+          const cur = prev.progress[packId] || emptyProgress();
+          const wrongSet = new Set(cur.wrongQuestionIds);
+          const masteredSet = new Set(cur.masteredQuestionIds || []);
+          if (isCorrect) {
+            wrongSet.delete(questionId);
+            masteredSet.add(questionId);
+          } else {
+            wrongSet.add(questionId);
+          }
+          return {
+            ...prev,
+            progress: {
+              ...prev.progress,
+              [packId]: {
+                ...cur,
+                wrongQuestionIds: Array.from(wrongSet),
+                masteredQuestionIds: Array.from(masteredSet),
+                lastStudiedAt: new Date().toISOString(),
+              },
+            },
+          };
+        },
+        (next) => [makeOp('progress_upsert', next.progress[packId], packId)],
+        true,
+        700
+      );
     },
     [mutateData]
   );
 
   const recordQuizAttempt = useCallback(
     (attempt: QuizAttempt, answeredCorrectIds: string[]) => {
-      mutateData((prev) => {
-        const cur = prev.progress[attempt.packId] || emptyProgress();
-        const scorePct = attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
-        const wrongSet = new Set(cur.wrongQuestionIds);
-        const masteredSet = new Set(cur.masteredQuestionIds || []);
-        for (const id of answeredCorrectIds) {
-          wrongSet.delete(id);
-          masteredSet.add(id);
-        }
-        for (const id of attempt.wrongQuestionIds) wrongSet.add(id);
+      mutateData(
+        (prev) => {
+          const cur = prev.progress[attempt.packId] || emptyProgress();
+          const scorePct =
+            attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
+          const wrongSet = new Set(cur.wrongQuestionIds);
+          const masteredSet = new Set(cur.masteredQuestionIds || []);
+          for (const id of answeredCorrectIds) {
+            wrongSet.delete(id);
+            masteredSet.add(id);
+          }
+          for (const id of attempt.wrongQuestionIds) wrongSet.add(id);
 
-        return {
-          ...prev,
-          progress: {
-            ...prev.progress,
-            [attempt.packId]: {
-              ...cur,
-              bestScorePercent: Math.max(cur.bestScorePercent || 0, scorePct),
-              wrongQuestionIds: Array.from(wrongSet),
-              masteredQuestionIds: Array.from(masteredSet),
-              attempts: [attempt, ...cur.attempts].slice(0, 40),
-              lastStudiedAt: new Date().toISOString(),
+          return {
+            ...prev,
+            progress: {
+              ...prev.progress,
+              [attempt.packId]: {
+                ...cur,
+                bestScorePercent: Math.max(cur.bestScorePercent || 0, scorePct),
+                wrongQuestionIds: Array.from(wrongSet),
+                masteredQuestionIds: Array.from(masteredSet),
+                attempts: [attempt, ...cur.attempts].slice(0, 50),
+                lastStudiedAt: new Date().toISOString(),
+              },
             },
-          },
-        };
-      }, true);
+          };
+        },
+        (next) => [makeOp('progress_upsert', next.progress[attempt.packId], attempt.packId)],
+        true,
+        400
+      );
     },
     [mutateData]
   );
@@ -676,28 +1194,28 @@ export function useStudyStore() {
       const date = todayKey();
       const id = `ci-${Date.now().toString(36)}`;
       const finalCaption = caption.trim() || 'Em bé điểm danh vào bàn học rồi nè Phúc ơi 💖';
+      const checkIn = { id, date, timestamp: now, photoDataUrl, caption: finalCaption, subject };
+      const msg: ChatMessage = {
+        id: `msg-${id}`,
+        sender: 'nhi',
+        text: finalCaption,
+        photoDataUrl,
+        isCheckIn: true,
+        liked: false,
+        timestamp: now,
+      };
       mutateData(
         (prev) => ({
           ...prev,
-          checkIns: [
-            { id, date, timestamp: now, photoDataUrl, caption: finalCaption, subject },
-            ...prev.checkIns,
-          ].slice(0, 18),
-          chatMessages: [
-            ...prev.chatMessages,
-            {
-              id: `msg-${id}`,
-              sender: 'nhi' as UserRole,
-              text: finalCaption,
-              photoDataUrl,
-              isCheckIn: true,
-              liked: false,
-              timestamp: now,
-            },
-          ].slice(-80),
+          checkIns: [checkIn, ...prev.checkIns].slice(0, 30),
+          chatMessages: [...prev.chatMessages, msg].slice(-250),
         }),
+        () => [
+          makeOp('couple_upsert', { collection: 'checkIns', id, item: checkIn }, id),
+          makeOp('chat_send', msg, msg.id),
+        ],
         true,
-        500
+        250
       );
     },
     [mutateData]
@@ -706,63 +1224,95 @@ export function useStudyStore() {
   const logStudyMinutes = useCallback(
     (minutes: number, incrementPomodoro = false) => {
       const date = todayKey();
-      mutateData((prev) => {
-        const cur = prev.studyLogs[date] || { minutes: 0, pomodoroCount: 0 };
-        return {
-          ...prev,
-          studyLogs: {
-            ...prev.studyLogs,
-            [date]: {
-              minutes: Math.max(0, cur.minutes + minutes),
-              pomodoroCount: cur.pomodoroCount + (incrementPomodoro ? 1 : 0),
+      mutateData(
+        (prev) => {
+          const cur = prev.studyLogs[date] || { minutes: 0, pomodoroCount: 0 };
+          return {
+            ...prev,
+            studyLogs: {
+              ...prev.studyLogs,
+              [date]: {
+                minutes: Math.max(0, cur.minutes + minutes),
+                pomodoroCount: cur.pomodoroCount + (incrementPomodoro ? 1 : 0),
+              },
             },
-          },
-        };
-      }, true);
+          };
+        },
+        (next) => [
+          makeOp(
+            'study_log_upsert',
+            { date, ...next.studyLogs[date], ...next.wellness[date], updatedAt: new Date().toISOString() },
+            date
+          ),
+        ],
+        true,
+        800
+      );
     },
     [mutateData]
   );
 
+  // Bidirectional water sync between Dashboard wellness & Cycle Health Tracker!
   const addWaterCup = useCallback(() => {
     const date = todayKey();
-    mutateData((prev) => {
-      const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 8 };
-      return {
-        ...prev,
-        wellness: {
-          ...prev.wellness,
-          [date]: {
-            ...cur,
-            waterCups: cur.waterCups + 1,
-            updatedAt: new Date().toISOString(),
+    const now = new Date().toISOString();
+    mutateData(
+      (prev) => {
+        const settings = prev.cycleHealth.settings || defaultCycleSettings();
+        const cupMl = settings.waterCupMl || 250;
+        const goalMl = settings.waterGoalMl || 2250;
+        const goalCups = Math.max(1, Math.round(goalMl / cupMl));
+        const curWell = prev.wellness[date] || { waterCups: 0, waterGoal: goalCups };
+        const nextCups = curWell.waterCups + 1;
+        const curHealth = prev.cycleHealth.dailyLogs[date] || emptyDailyHealthLog(date);
+        const nextMl = Math.max((curHealth.waterMl || 0) + cupMl, nextCups * cupMl);
+        return {
+          ...prev,
+          wellness: {
+            ...prev.wellness,
+            [date]: { ...curWell, waterCups: nextCups, waterGoal: goalCups, updatedAt: now },
           },
-        },
-      };
-    }, false);
+          cycleHealth: {
+            ...prev.cycleHealth,
+            dailyLogs: {
+              ...prev.cycleHealth.dailyLogs,
+              [date]: { ...curHealth, waterMl: nextMl, updatedAt: now },
+            },
+          },
+        };
+      },
+      (next) => [
+        makeOp('wellness_upsert', { date, ...next.wellness[date], ...next.studyLogs[date] }, date),
+        makeOp('health_log_upsert', next.cycleHealth.dailyLogs[date], date),
+      ],
+      false,
+      500
+    );
   }, [mutateData]);
 
   const setTodayMood = useCallback(
     (mood: string) => {
       const date = todayKey();
       const now = new Date().toISOString();
-      mutateData((prev) => {
-        const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 8 };
-        return {
-          ...prev,
-          wellness: {
-            ...prev.wellness,
-            [date]: { ...cur, mood, updatedAt: now },
-          },
-          partnerStatuses: {
-            ...prev.partnerStatuses,
-            [role]: {
-              ...prev.partnerStatuses[role],
-              mood,
-              updatedAt: now,
+      mutateData(
+        (prev) => {
+          const cur = prev.wellness[date] || { waterCups: 0, waterGoal: 9 };
+          return {
+            ...prev,
+            wellness: { ...prev.wellness, [date]: { ...cur, mood, updatedAt: now } },
+            partnerStatuses: {
+              ...prev.partnerStatuses,
+              [role]: { ...prev.partnerStatuses[role], mood, updatedAt: now },
             },
-          },
-        };
-      }, false);
+          };
+        },
+        (next) => [
+          makeOp('wellness_upsert', { date, ...next.wellness[date], ...next.studyLogs[date] }, date),
+          makeOp('meta_patch', { partnerStatuses: { [role]: next.partnerStatuses[role] } }),
+        ],
+        false,
+        450
+      );
     },
     [mutateData, role]
   );
@@ -771,28 +1321,39 @@ export function useStudyStore() {
     (partner: UserRole, patch: Partial<PartnerStatus>) => {
       const now = new Date().toISOString();
       const date = todayKey();
-      mutateData((prev) => ({
-        ...prev,
-        partnerStatuses: {
-          ...prev.partnerStatuses,
-          [partner]: {
-            ...prev.partnerStatuses[partner],
-            ...patch,
-            updatedAt: now,
+      mutateData(
+        (prev) => ({
+          ...prev,
+          partnerStatuses: {
+            ...prev.partnerStatuses,
+            [partner]: { ...prev.partnerStatuses[partner], ...patch, updatedAt: now },
           },
+          wellness:
+            partner === 'nhi' && patch.mood
+              ? {
+                  ...prev.wellness,
+                  [date]: {
+                    ...(prev.wellness[date] || { waterCups: 0, waterGoal: 9 }),
+                    mood: patch.mood,
+                    updatedAt: now,
+                  },
+                }
+              : prev.wellness,
+        }),
+        (next) => {
+          const ops: SyncOp[] = [
+            makeOp('meta_patch', { partnerStatuses: { [partner]: next.partnerStatuses[partner] } }),
+          ];
+          if (partner === 'nhi' && patch.mood) {
+            ops.push(
+              makeOp('wellness_upsert', { date, ...next.wellness[date], ...next.studyLogs[date] }, date)
+            );
+          }
+          return ops;
         },
-        wellness:
-          partner === 'nhi' && patch.mood
-            ? {
-                ...prev.wellness,
-                [date]: {
-                  ...(prev.wellness[date] || { waterCups: 0, waterGoal: 8 }),
-                  mood: patch.mood,
-                  updatedAt: now,
-                },
-              }
-            : prev.wellness,
-      }), false);
+        false,
+        450
+      );
     },
     [mutateData]
   );
@@ -808,7 +1369,9 @@ export function useStudyStore() {
             updatedAt: new Date().toISOString(),
           },
         }),
-        false
+        (next) => [makeOp('meta_patch', { coupleMeta: next.coupleMeta })],
+        false,
+        500
       );
     },
     [mutateData]
@@ -821,20 +1384,34 @@ export function useStudyStore() {
         ...item,
         id: `sch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
         doneDates: [],
+        updatedAt: new Date().toISOString(),
       };
-      mutateData((prev) => ({ ...prev, schedule: [...prev.schedule, newItem] }), false);
+      mutateData(
+        (prev) => ({ ...prev, schedule: [...prev.schedule, newItem] }),
+        () => [makeOp('schedule_upsert', newItem, newItem.id)],
+        false,
+        500
+      );
     },
     [mutateData]
   );
 
   const updateScheduleItem = useCallback(
     (id: string, patch: Partial<Omit<ScheduleItem, 'id'>>) => {
+      const now = new Date().toISOString();
       mutateData(
         (prev) => ({
           ...prev,
-          schedule: prev.schedule.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+          schedule: prev.schedule.map((s) =>
+            s.id === id ? { ...s, ...patch, updatedAt: now } : s
+          ),
         }),
-        false
+        (next) => {
+          const item = next.schedule.find((s) => s.id === id);
+          return item ? [makeOp('schedule_upsert', item, id)] : [];
+        },
+        false,
+        500
       );
     },
     [mutateData]
@@ -842,28 +1419,45 @@ export function useStudyStore() {
 
   const toggleScheduleDone = useCallback(
     (id: string, dateKeyStr = todayKey()) => {
-      mutateData((prev) => ({
-        ...prev,
-        schedule: prev.schedule.map((s) => {
-          if (s.id !== id) return s;
-          const exists = s.doneDates.includes(dateKeyStr);
-          return {
-            ...s,
-            doneDates: exists
-              ? s.doneDates.filter((d) => d !== dateKeyStr)
-              : [...s.doneDates, dateKeyStr],
-          };
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          schedule: prev.schedule.map((s) => {
+            if (s.id !== id) return s;
+            const exists = s.doneDates.includes(dateKeyStr);
+            return {
+              ...s,
+              doneDates: exists
+                ? s.doneDates.filter((d) => d !== dateKeyStr)
+                : [...s.doneDates, dateKeyStr],
+              updatedAt: now,
+            };
+          }),
         }),
-      }), false);
+        (next) => {
+          const item = next.schedule.find((s) => s.id === id);
+          return item ? [makeOp('schedule_upsert', item, id)] : [];
+        },
+        false,
+        500
+      );
     },
     [mutateData]
   );
 
   const deleteScheduleItem = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       mutateData(
-        (prev) => ({ ...prev, schedule: prev.schedule.filter((s) => s.id !== id) }),
-        false
+        (prev) => ({
+          ...prev,
+          schedule: prev.schedule.filter((s) => s.id !== id),
+          deletedIds: { ...(prev.deletedIds || {}), [`schedule:${id}`]: now },
+        }),
+        () => [makeOp('schedule_delete', { id }, id)],
+        false,
+        400
       );
     },
     [mutateData]
@@ -880,7 +1474,12 @@ export function useStudyStore() {
         createdAt: now,
         updatedAt: now,
       };
-      mutateData((prev) => ({ ...prev, todos: [newTodo, ...prev.todos] }), false);
+      mutateData(
+        (prev) => ({ ...prev, todos: [newTodo, ...prev.todos] }),
+        () => [makeOp('todo_upsert', newTodo, newTodo.id)],
+        false,
+        500
+      );
     },
     [mutateData]
   );
@@ -895,7 +1494,12 @@ export function useStudyStore() {
             t.id === id ? { ...t, done: !t.done, updatedAt: now } : t
           ),
         }),
-        false
+        (next) => {
+          const item = next.todos.find((t) => t.id === id);
+          return item ? [makeOp('todo_upsert', item, id)] : [];
+        },
+        false,
+        450
       );
     },
     [mutateData]
@@ -911,7 +1515,12 @@ export function useStudyStore() {
             t.id === id ? { ...t, ...patch, updatedAt: now } : t
           ),
         }),
-        false
+        (next) => {
+          const item = next.todos.find((t) => t.id === id);
+          return item ? [makeOp('todo_upsert', item, id)] : [];
+        },
+        false,
+        500
       );
     },
     [mutateData]
@@ -919,7 +1528,17 @@ export function useStudyStore() {
 
   const deleteTodo = useCallback(
     (id: string) => {
-      mutateData((prev) => ({ ...prev, todos: prev.todos.filter((t) => t.id !== id) }), false);
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          todos: prev.todos.filter((t) => t.id !== id),
+          deletedIds: { ...(prev.deletedIds || {}), [`todo:${id}`]: now },
+        }),
+        () => [makeOp('todo_delete', { id }, id)],
+        false,
+        400
+      );
     },
     [mutateData]
   );
@@ -930,13 +1549,11 @@ export function useStudyStore() {
       mutateData(
         (prev) => ({
           ...prev,
-          locations: {
-            ...prev.locations,
-            [partner]: loc,
-          },
+          locations: { ...prev.locations, [partner]: loc },
         }),
+        () => [makeOp('meta_patch', { locations: { [partner]: loc } })],
         false,
-        800
+        250
       );
     },
     [mutateData]
@@ -945,17 +1562,15 @@ export function useStudyStore() {
   // Together Room
   const updateTogetherRoom = useCallback(
     (patch: Partial<TogetherRoom>) => {
+      const now = new Date().toISOString();
       mutateData(
         (prev) => ({
           ...prev,
-          togetherRoom: {
-            ...prev.togetherRoom,
-            ...patch,
-            updatedAt: new Date().toISOString(),
-          },
+          togetherRoom: { ...prev.togetherRoom, ...patch, updatedAt: now },
         }),
+        (next) => [makeOp('meta_patch', { togetherRoom: next.togetherRoom })],
         false,
-        600
+        350
       );
     },
     [mutateData]
@@ -982,8 +1597,9 @@ export function useStudyStore() {
             playlist: [newMedia, ...prev.togetherRoom.playlist],
           },
         }),
+        (next) => [makeOp('meta_patch', { togetherRoom: next.togetherRoom })],
         false,
-        600
+        350
       );
     },
     [mutateData]
@@ -991,16 +1607,20 @@ export function useStudyStore() {
 
   const deletePlaylistItem = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       mutateData(
         (prev) => ({
           ...prev,
           togetherRoom: {
             ...prev.togetherRoom,
             playlist: prev.togetherRoom.playlist.filter((m) => m.id !== id),
-            updatedAt: new Date().toISOString(),
+            updatedAt: now,
           },
+          deletedIds: { ...(prev.deletedIds || {}), [`media:${id}`]: now },
         }),
-        false
+        (next) => [makeOp('meta_patch', { togetherRoom: next.togetherRoom, deletedMediaId: id })],
+        false,
+        350
       );
     },
     [mutateData]
@@ -1015,10 +1635,12 @@ export function useStudyStore() {
         timestamp: new Date().toISOString(),
         liked: false,
       };
+      seenChatIdsRef.current.add(newMsg.id);
       mutateData(
-        (prev) => ({ ...prev, chatMessages: [...prev.chatMessages, newMsg].slice(-80) }),
+        (prev) => ({ ...prev, chatMessages: [...prev.chatMessages, newMsg].slice(-250) }),
+        () => [makeOp('chat_send', newMsg, newMsg.id)],
         false,
-        400
+        200
       );
     },
     [mutateData]
@@ -1033,53 +1655,15 @@ export function useStudyStore() {
             m.id === id ? { ...m, liked: !m.liked } : m
           ),
         }),
+        (next) => {
+          const msg = next.chatMessages.find((m) => m.id === id);
+          return msg ? [makeOp('chat_like', { id, liked: msg.liked }, id)] : [];
+        },
         false,
-        500
+        250
       );
     },
     [mutateData]
-  );
-
-  const updateSyncConfig = useCallback((next: GitHubSyncConfig) => {
-    setSyncConfig(next);
-    configRef.current = next;
-    shaRef.current = null;
-    setSyncError(null);
-    setSyncStatus(isConfigValid(next) ? 'idle' : 'offline');
-  }, []);
-
-  const exportJson = useCallback(() => {
-    const blob = new Blob([JSON.stringify(dataRef.current, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `yen-nhi-study-backup-${todayKey()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, []);
-
-  const importJson = useCallback(
-    (rawJson: string): { ok: boolean; message: string } => {
-      try {
-        const parsed = JSON.parse(rawJson) as Partial<AppData>;
-        if (!parsed || !Array.isArray(parsed.packs)) {
-          return { ok: false, message: 'File JSON không đúng định dạng sao lưu.' };
-        }
-        const merged = mergeAppData(normalizeLoadedData(parsed), dataRef.current);
-        setData(merged);
-        dataRef.current = merged;
-        scheduleAutoPush();
-        return {
-          ok: true,
-          message: `Đã gộp dữ liệu thành công! Hiện có ${merged.packs.length} bộ bài học.`,
-        };
-      } catch {
-        return { ok: false, message: 'Không đọc được file JSON. Kiểm tra lại file nhé!' };
-      }
-    },
-    [scheduleAutoPush]
   );
 
   // Shared Memories
@@ -1104,27 +1688,36 @@ export function useStudyStore() {
         comments: [],
         timestamp: now,
       };
+      const chatMsg: ChatMessage | null = payload.alsoSendToChat
+        ? {
+            id: `msg-${id}`,
+            sender: role,
+            text: `📸 Vừa thêm ảnh kỷ niệm: "${mem.caption}"`,
+            photoDataUrl: mem.photoDataUrl,
+            liked: false,
+            timestamp: now,
+          }
+        : null;
+      if (chatMsg) seenChatIdsRef.current.add(chatMsg.id);
       mutateData(
         (prev) => ({
           ...prev,
-          sharedMemories: [mem, ...prev.sharedMemories].slice(0, 20),
-          chatMessages: payload.alsoSendToChat
-            ? [
-                ...prev.chatMessages,
-                {
-                  id: `msg-${id}`,
-                  sender: role,
-                  text: `📸 Vừa thêm ảnh kỷ niệm: "${mem.caption}"`,
-                  photoDataUrl: mem.photoDataUrl,
-                  liked: false,
-                  timestamp: now,
-                },
-              ].slice(-80)
+          sharedMemories: [mem, ...prev.sharedMemories].slice(0, 40),
+          chatMessages: chatMsg
+            ? [...prev.chatMessages, chatMsg].slice(-250)
             : prev.chatMessages,
           lovePoints: (prev.lovePoints || 0) + 15,
         }),
+        (next) => {
+          const ops: SyncOp[] = [
+            makeOp('couple_upsert', { collection: 'sharedMemories', id, item: mem }, id),
+            makeOp('meta_patch', { lovePoints: next.lovePoints }),
+          ];
+          if (chatMsg) ops.push(makeOp('chat_send', chatMsg, chatMsg.id));
+          return ops;
+        },
         false,
-        500
+        300
       );
     },
     [mutateData, role]
@@ -1140,8 +1733,17 @@ export function useStudyStore() {
           ),
           lovePoints: (prev.lovePoints || 0) + 2,
         }),
+        (next) => {
+          const mem = next.sharedMemories.find((m) => m.id === id);
+          return mem
+            ? [
+                makeOp('couple_upsert', { collection: 'sharedMemories', id, item: mem }, id),
+                makeOp('meta_patch', { lovePoints: next.lovePoints }),
+              ]
+            : [];
+        },
         false,
-        600
+        400
       );
     },
     [mutateData]
@@ -1173,8 +1775,17 @@ export function useStudyStore() {
           ),
           lovePoints: (prev.lovePoints || 0) + 3,
         }),
+        (next) => {
+          const mem = next.sharedMemories.find((m) => m.id === id);
+          return mem
+            ? [
+                makeOp('couple_upsert', { collection: 'sharedMemories', id, item: mem }, id),
+                makeOp('meta_patch', { lovePoints: next.lovePoints }),
+              ]
+            : [];
+        },
         false,
-        600
+        400
       );
     },
     [mutateData, role]
@@ -1182,12 +1793,16 @@ export function useStudyStore() {
 
   const deleteSharedMemory = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       mutateData(
         (prev) => ({
           ...prev,
           sharedMemories: prev.sharedMemories.filter((m) => m.id !== id),
+          deletedIds: { ...(prev.deletedIds || {}), [`sharedMemories:${id}`]: now },
         }),
-        false
+        () => [makeOp('couple_delete', { collection: 'sharedMemories', id }, id)],
+        false,
+        400
       );
     },
     [mutateData]
@@ -1198,29 +1813,43 @@ export function useStudyStore() {
     (payload: { type: string; emoji: string; label: string; alsoSendToChat?: boolean }) => {
       const now = new Date().toISOString();
       const id = `poke-${Date.now().toString(36)}`;
+      const poke = {
+        id,
+        from: role,
+        type: payload.type,
+        emoji: payload.emoji,
+        label: payload.label,
+        timestamp: now,
+      };
+      const chatMsg: ChatMessage | null = payload.alsoSendToChat
+        ? {
+            id: `msg-${id}`,
+            sender: role,
+            text: `${payload.emoji} ${role === 'nhi' ? 'Nhi' : 'Phúc'} vừa gửi: ${payload.label}!`,
+            liked: false,
+            timestamp: now,
+          }
+        : null;
+      if (chatMsg) seenChatIdsRef.current.add(chatMsg.id);
       mutateData(
         (prev) => ({
           ...prev,
-          lovePokes: [
-            { id, from: role, type: payload.type, emoji: payload.emoji, label: payload.label, timestamp: now },
-            ...prev.lovePokes,
-          ].slice(0, 30),
-          chatMessages: payload.alsoSendToChat
-            ? [
-                ...prev.chatMessages,
-                {
-                  id: `msg-${id}`,
-                  sender: role,
-                  text: `${payload.emoji} ${role === 'nhi' ? 'Nhi' : 'Phúc'} vừa gửi: ${payload.label}!`,
-                  liked: false,
-                  timestamp: now,
-                },
-              ].slice(-80)
+          lovePokes: [poke, ...prev.lovePokes].slice(0, 50),
+          chatMessages: chatMsg
+            ? [...prev.chatMessages, chatMsg].slice(-250)
             : prev.chatMessages,
           lovePoints: (prev.lovePoints || 0) + 5,
         }),
+        (next) => {
+          const ops: SyncOp[] = [
+            makeOp('couple_upsert', { collection: 'lovePokes', id, item: poke }, id),
+            makeOp('meta_patch', { lovePoints: next.lovePoints }),
+          ];
+          if (chatMsg) ops.push(makeOp('chat_send', chatMsg, chatMsg.id));
+          return ops;
+        },
         false,
-        400
+        250
       );
     },
     [mutateData, role]
@@ -1234,27 +1863,26 @@ export function useStudyStore() {
       const now = new Date().toISOString();
       mutateData(
         (prev) => {
-          const cur = prev.dailyAnswers[date] || {
-            questionId,
-            date,
-            updatedAt: now,
-          };
+          const cur = prev.dailyAnswers[date] || { questionId, date, updatedAt: now };
           return {
             ...prev,
             dailyAnswers: {
               ...prev.dailyAnswers,
-              [date]: {
-                ...cur,
-                questionId,
-                [role]: clean,
-                updatedAt: now,
-              },
+              [date]: { ...cur, questionId, [role]: clean, updatedAt: now },
             },
             lovePoints: (prev.lovePoints || 0) + 10,
           };
         },
+        (next) => [
+          makeOp(
+            'couple_upsert',
+            { collection: 'dailyAnswers', id: date, item: next.dailyAnswers[date] },
+            date
+          ),
+          makeOp('meta_patch', { lovePoints: next.lovePoints }),
+        ],
         false,
-        600
+        450
       );
     },
     [mutateData, role]
@@ -1265,15 +1893,22 @@ export function useStudyStore() {
     (title: string, emoji: string) => {
       const clean = title.trim();
       if (!clean) return;
+      const now = new Date().toISOString();
       const newCp: LoveCoupon = {
         id: `cp-${Date.now().toString(36)}`,
         title: clean,
         emoji: emoji || '🎟️',
         from: role,
         redeemed: false,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
-      mutateData((prev) => ({ ...prev, coupons: [newCp, ...prev.coupons] }), false);
+      mutateData(
+        (prev) => ({ ...prev, coupons: [newCp, ...prev.coupons] }),
+        () => [makeOp('couple_upsert', { collection: 'coupons', id: newCp.id, item: newCp }, newCp.id)],
+        false,
+        450
+      );
     },
     [mutateData, role]
   );
@@ -1281,30 +1916,39 @@ export function useStudyStore() {
   const redeemCoupon = useCallback(
     (id: string) => {
       const now = new Date().toISOString();
+      const msgId = `msg-cp-${Date.now().toString(36)}`;
       mutateData(
         (prev) => {
           const target = prev.coupons.find((c) => c.id === id);
           if (!target || target.redeemed) return prev;
+          const chatMsg: ChatMessage = {
+            id: msgId,
+            sender: role,
+            text: `🎟️ ${role === 'nhi' ? 'Nhi' : 'Phúc'} vừa dùng phiếu quà: "${target.emoji} ${target.title}"! Nhớ thực hiện nha 💖`,
+            liked: true,
+            timestamp: now,
+          };
+          seenChatIdsRef.current.add(msgId);
           return {
             ...prev,
             coupons: prev.coupons.map((c) =>
-              c.id === id ? { ...c, redeemed: true, redeemedAt: now } : c
+              c.id === id ? { ...c, redeemed: true, redeemedAt: now, updatedAt: now } : c
             ),
-            chatMessages: [
-              ...prev.chatMessages,
-              {
-                id: `msg-cp-${Date.now().toString(36)}`,
-                sender: role,
-                text: `🎟️ ${role === 'nhi' ? 'Nhi' : 'Phúc'} vừa dùng phiếu quà: "${target.emoji} ${target.title}"! Nhớ thực hiện nha 💖`,
-                liked: true,
-                timestamp: now,
-              },
-            ].slice(-80),
+            chatMessages: [...prev.chatMessages, chatMsg].slice(-250),
             lovePoints: (prev.lovePoints || 0) + 10,
           };
         },
+        (next) => {
+          const cp = next.coupons.find((c) => c.id === id);
+          const chatMsg = next.chatMessages.find((m) => m.id === msgId);
+          const ops: SyncOp[] = [];
+          if (cp) ops.push(makeOp('couple_upsert', { collection: 'coupons', id, item: cp }, id));
+          if (chatMsg) ops.push(makeOp('chat_send', chatMsg, msgId));
+          ops.push(makeOp('meta_patch', { lovePoints: next.lovePoints }));
+          return ops;
+        },
         false,
-        500
+        300
       );
     },
     [mutateData, role]
@@ -1312,7 +1956,17 @@ export function useStudyStore() {
 
   const deleteCoupon = useCallback(
     (id: string) => {
-      mutateData((prev) => ({ ...prev, coupons: prev.coupons.filter((c) => c.id !== id) }), false);
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          coupons: prev.coupons.filter((c) => c.id !== id),
+          deletedIds: { ...(prev.deletedIds || {}), [`coupons:${id}`]: now },
+        }),
+        () => [makeOp('couple_delete', { collection: 'coupons', id }, id)],
+        false,
+        400
+      );
     },
     [mutateData]
   );
@@ -1322,42 +1976,74 @@ export function useStudyStore() {
     (title: string, emoji: string) => {
       const clean = title.trim();
       if (!clean) return;
+      const now = new Date().toISOString();
       const newItem: BucketItem = {
         id: `bl-${Date.now().toString(36)}`,
         title: clean,
         emoji: emoji || '✨',
         done: false,
         createdBy: role,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
-      mutateData((prev) => ({ ...prev, bucketList: [newItem, ...prev.bucketList] }), false);
+      mutateData(
+        (prev) => ({ ...prev, bucketList: [newItem, ...prev.bucketList] }),
+        () => [
+          makeOp('couple_upsert', { collection: 'bucketList', id: newItem.id, item: newItem }, newItem.id),
+        ],
+        false,
+        450
+      );
     },
     [mutateData, role]
   );
 
   const toggleBucketItem = useCallback(
     (id: string) => {
-      mutateData((prev) => {
-        const target = prev.bucketList.find((b) => b.id === id);
-        if (!target) return prev;
-        const nextDone = !target.done;
-        return {
-          ...prev,
-          bucketList: prev.bucketList.map((b) =>
-            b.id === id ? { ...b, done: nextDone, doneDate: nextDone ? todayKey() : undefined } : b
-          ),
-          lovePoints: (prev.lovePoints || 0) + (nextDone ? 15 : 0),
-        };
-      }, false);
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const target = prev.bucketList.find((b) => b.id === id);
+          if (!target) return prev;
+          const nextDone = !target.done;
+          return {
+            ...prev,
+            bucketList: prev.bucketList.map((b) =>
+              b.id === id
+                ? { ...b, done: nextDone, doneDate: nextDone ? todayKey() : undefined, updatedAt: now }
+                : b
+            ),
+            lovePoints: (prev.lovePoints || 0) + (nextDone ? 15 : 0),
+          };
+        },
+        (next) => {
+          const item = next.bucketList.find((b) => b.id === id);
+          return item
+            ? [
+                makeOp('couple_upsert', { collection: 'bucketList', id, item }, id),
+                makeOp('meta_patch', { lovePoints: next.lovePoints }),
+              ]
+            : [];
+        },
+        false,
+        450
+      );
     },
     [mutateData]
   );
 
   const deleteBucketItem = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       mutateData(
-        (prev) => ({ ...prev, bucketList: prev.bucketList.filter((b) => b.id !== id) }),
-        false
+        (prev) => ({
+          ...prev,
+          bucketList: prev.bucketList.filter((b) => b.id !== id),
+          deletedIds: { ...(prev.deletedIds || {}), [`bucketList:${id}`]: now },
+        }),
+        () => [makeOp('couple_delete', { collection: 'bucketList', id }, id)],
+        false,
+        400
       );
     },
     [mutateData]
@@ -1368,50 +2054,395 @@ export function useStudyStore() {
     (photoDataUrl: string, caption: string, saveToMemories: boolean) => {
       const now = new Date().toISOString();
       const id = `qp-${Date.now().toString(36)}`;
+      const msg: ChatMessage = {
+        id: `msg-${id}`,
+        sender: role,
+        text: caption,
+        photoDataUrl,
+        liked: false,
+        timestamp: now,
+      };
+      const mem: SharedMemory | null = saveToMemories
+        ? {
+            id: `mem-${id}`,
+            photoDataUrl,
+            caption,
+            tag: 'Cập nhật 6h',
+            date: todayKey(),
+            uploadedBy: role,
+            likes: 1,
+            comments: [],
+            timestamp: now,
+          }
+        : null;
+      seenChatIdsRef.current.add(msg.id);
       mutateData(
         (prev) => ({
           ...prev,
-          chatMessages: [
-            ...prev.chatMessages,
-            {
-              id: `msg-${id}`,
-              sender: role,
-              text: caption,
-              photoDataUrl,
-              liked: false,
-              timestamp: now,
-            },
-          ].slice(-80),
-          sharedMemories: saveToMemories
-            ? [
-                {
-                  id: `mem-${id}`,
-                  photoDataUrl,
-                  caption,
-                  tag: 'Cập nhật 6h',
-                  date: todayKey(),
-                  uploadedBy: role,
-                  likes: 1,
-                  comments: [],
-                  timestamp: now,
-                },
-                ...prev.sharedMemories,
-              ].slice(0, 20)
+          chatMessages: [...prev.chatMessages, msg].slice(-250),
+          sharedMemories: mem
+            ? [mem, ...prev.sharedMemories].slice(0, 40)
             : prev.sharedMemories,
           lovePoints: (prev.lovePoints || 0) + 12,
         }),
+        (next) => {
+          const ops: SyncOp[] = [
+            makeOp('chat_send', msg, msg.id),
+            makeOp('meta_patch', { lovePoints: next.lovePoints }),
+          ];
+          if (mem) {
+            ops.push(makeOp('couple_upsert', { collection: 'sharedMemories', id: mem.id, item: mem }, mem.id));
+          }
+          return ops;
+        },
         false,
-        400
+        250
       );
     },
     [mutateData, role]
   );
 
+  /* ==================== CYCLE & WOMEN'S HEALTH CRUD ==================== */
+
+  const upsertDailyHealthLog = useCallback(
+    (date: string, patch: Partial<DailyHealthLog>) => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const settings = prev.cycleHealth.settings || defaultCycleSettings();
+          const cur = prev.cycleHealth.dailyLogs[date] || emptyDailyHealthLog(date);
+          const nextLog: DailyHealthLog = {
+            ...cur,
+            ...patch,
+            date,
+            sexActivities: patch.sexActivities ?? cur.sexActivities ?? [],
+            moods: patch.moods ?? cur.moods ?? [],
+            symptoms: patch.symptoms ?? cur.symptoms ?? [],
+            discharge: patch.discharge ?? cur.discharge ?? [],
+            otherMeds: patch.otherMeds ?? cur.otherMeds ?? [],
+            updatedAt: now,
+          };
+
+          // Sync water bidirectionally with Dashboard wellness!
+          let nextWellness = prev.wellness;
+          if (patch.waterMl !== undefined) {
+            const cupMl = settings.waterCupMl || 250;
+            const goalMl = settings.waterGoalMl || 2250;
+            const goalCups = Math.max(1, Math.round(goalMl / cupMl));
+            const curW = prev.wellness[date] || { waterCups: 0, waterGoal: goalCups };
+            nextWellness = {
+              ...prev.wellness,
+              [date]: {
+                ...curW,
+                waterCups: Math.max(0, Math.round(patch.waterMl / cupMl)),
+                waterGoal: goalCups,
+                updatedAt: now,
+              },
+            };
+          }
+
+          return {
+            ...prev,
+            wellness: nextWellness,
+            cycleHealth: {
+              ...prev.cycleHealth,
+              dailyLogs: {
+                ...prev.cycleHealth.dailyLogs,
+                [date]: nextLog,
+              },
+            },
+          };
+        },
+        (next) => {
+          const ops: SyncOp[] = [makeOp('health_log_upsert', next.cycleHealth.dailyLogs[date], date)];
+          if (patch.waterMl !== undefined) {
+            ops.push(
+              makeOp('wellness_upsert', { date, ...next.wellness[date], ...next.studyLogs[date] }, date)
+            );
+          }
+          return ops;
+        },
+        false,
+        550
+      );
+    },
+    [mutateData]
+  );
+
+  const deleteDailyHealthField = useCallback(
+    (date: string, field: 'weightKg' | 'bbtCelsius' | 'note') => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const cur = prev.cycleHealth.dailyLogs[date];
+          if (!cur) return prev;
+          const nextLog: DailyHealthLog = { ...cur, updatedAt: now };
+          delete nextLog[field];
+          return {
+            ...prev,
+            cycleHealth: {
+              ...prev.cycleHealth,
+              dailyLogs: {
+                ...prev.cycleHealth.dailyLogs,
+                [date]: nextLog,
+              },
+            },
+          };
+        },
+        (next) => {
+          const log = next.cycleHealth.dailyLogs[date];
+          return log ? [makeOp('health_log_upsert', log, date)] : [];
+        },
+        false,
+        500
+      );
+    },
+    [mutateData]
+  );
+
+  const upsertCyclePeriod = useCallback(
+    (period: CyclePeriod) => {
+      const stamped: CyclePeriod = { ...period, updatedAt: new Date().toISOString() };
+      mutateData(
+        (prev) => {
+          const exists = prev.cycleHealth.periods.some((p) => p.id === stamped.id);
+          const nextPeriods = exists
+            ? prev.cycleHealth.periods.map((p) => (p.id === stamped.id ? stamped : p))
+            : [stamped, ...prev.cycleHealth.periods];
+          nextPeriods.sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
+          return {
+            ...prev,
+            cycleHealth: { ...prev.cycleHealth, periods: nextPeriods },
+          };
+        },
+        () => [makeOp('cycle_period_upsert', stamped, stamped.id)],
+        false,
+        400
+      );
+    },
+    [mutateData]
+  );
+
+  const startPeriod = useCallback(
+    (startDate: string) => {
+      const id = `prd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const now = new Date().toISOString();
+      upsertCyclePeriod({ id, startDate, updatedAt: now });
+    },
+    [upsertCyclePeriod]
+  );
+
+  const endPeriod = useCallback(
+    (periodId: string, endDate: string) => {
+      const existing = dataRef.current.cycleHealth.periods.find((p) => p.id === periodId);
+      if (!existing) return;
+      const safeEnd = endDate < existing.startDate ? existing.startDate : endDate;
+      upsertCyclePeriod({ ...existing, endDate: safeEnd, updatedAt: new Date().toISOString() });
+    },
+    [upsertCyclePeriod]
+  );
+
+  const deleteCyclePeriod = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          cycleHealth: {
+            ...prev.cycleHealth,
+            periods: prev.cycleHealth.periods.filter((p) => p.id !== id),
+          },
+          deletedIds: { ...(prev.deletedIds || {}), [`cyclePeriod:${id}`]: now },
+        }),
+        () => [makeOp('cycle_period_delete', { id }, id)],
+        false,
+        400
+      );
+    },
+    [mutateData]
+  );
+
+  const togglePeriodDay = useCallback(
+    (date: string) => {
+      const periods = dataRef.current.cycleHealth.periods;
+      const containing = periods.find((p) => {
+        if (date === p.startDate) return true;
+        if (p.endDate && date >= p.startDate && date <= p.endDate) return true;
+        return false;
+      });
+      if (containing) {
+        if (containing.startDate === date && (!containing.endDate || containing.endDate === date)) {
+          deleteCyclePeriod(containing.id);
+        } else if (containing.startDate === date && containing.endDate) {
+          const nextStart = new Date(`${date}T12:00:00Z`);
+          nextStart.setUTCDate(nextStart.getUTCDate() + 1);
+          upsertCyclePeriod({ ...containing, startDate: nextStart.toISOString().slice(0, 10) });
+        } else if (containing.endDate === date) {
+          const prevEnd = new Date(`${date}T12:00:00Z`);
+          prevEnd.setUTCDate(prevEnd.getUTCDate() - 1);
+          upsertCyclePeriod({ ...containing, endDate: prevEnd.toISOString().slice(0, 10) });
+        } else {
+          upsertCyclePeriod({ ...containing, endDate: date });
+        }
+        return;
+      }
+      // Extend an adjacent ongoing period within 10 days, otherwise start a new period
+      const nearby = periods.find((p) => {
+        const dStart = new Date(`${p.startDate}T12:00:00Z`).getTime();
+        const dTarget = new Date(`${date}T12:00:00Z`).getTime();
+        const diff = Math.round((dTarget - dStart) / 86400000);
+        return diff > 0 && diff <= 9 && (!p.endDate || date > p.endDate);
+      });
+      if (nearby) {
+        upsertCyclePeriod({ ...nearby, endDate: date });
+      } else {
+        startPeriod(date);
+      }
+    },
+    [deleteCyclePeriod, startPeriod, upsertCyclePeriod]
+  );
+
+  const upsertHealthReminder = useCallback(
+    (reminder: HealthReminder) => {
+      const stamped: HealthReminder = { ...reminder, updatedAt: new Date().toISOString() };
+      mutateData(
+        (prev) => {
+          const exists = prev.cycleHealth.reminders.some((r) => r.id === stamped.id);
+          const nextReminders = exists
+            ? prev.cycleHealth.reminders.map((r) => (r.id === stamped.id ? stamped : r))
+            : [...prev.cycleHealth.reminders, stamped];
+          return {
+            ...prev,
+            cycleHealth: { ...prev.cycleHealth, reminders: nextReminders },
+          };
+        },
+        () => [makeOp('health_reminder_upsert', stamped, stamped.id)],
+        false,
+        450
+      );
+    },
+    [mutateData]
+  );
+
+  const deleteHealthReminder = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => ({
+          ...prev,
+          cycleHealth: {
+            ...prev.cycleHealth,
+            reminders: prev.cycleHealth.reminders.filter((r) => r.id !== id),
+          },
+          deletedIds: { ...(prev.deletedIds || {}), [`healthReminder:${id}`]: now },
+        }),
+        () => [makeOp('health_reminder_delete', { id }, id)],
+        false,
+        400
+      );
+    },
+    [mutateData]
+  );
+
+  const updateCycleSettings = useCallback(
+    (patch: Partial<CycleSettings>) => {
+      const now = new Date().toISOString();
+      mutateData(
+        (prev) => {
+          const nextSettings: CycleSettings = {
+            ...(prev.cycleHealth.settings || defaultCycleSettings()),
+            ...patch,
+            updatedAt: now,
+          };
+          return {
+            ...prev,
+            cycleHealth: { ...prev.cycleHealth, settings: nextSettings },
+          };
+        },
+        (next) => [makeOp('meta_patch', { cycleSettings: next.cycleHealth.settings })],
+        false,
+        450
+      );
+    },
+    [mutateData]
+  );
+
+  /* ==================== CONFIG, MIGRATION & BACKUP ==================== */
+
+  const updateSheetsConfig = useCallback((next: SheetsSyncConfig) => {
+    setSheetsConfig(next);
+    sheetsConfigRef.current = next;
+    cursorRef.current = { rev: 0, channelRevs: {} };
+    setSyncRev(0);
+    setSyncError(null);
+    setSyncStatus(isSheetsConfigValid(next) ? 'idle' : 'offline');
+  }, []);
+
+  const pullLegacyGitHub = useCallback(
+    async (ghCfg: GitHubSyncConfig): Promise<{ ok: boolean; message: string }> => {
+      setLegacyGithubConfig(ghCfg);
+      if (!isGitHubConfigValid(ghCfg)) {
+        return { ok: false, message: 'Vui lòng điền đủ Username, Repo, đường dẫn và Token GitHub cũ.' };
+      }
+      try {
+        const res = await pullFromGitHub(ghCfg);
+        if (!res.data) {
+          return { ok: false, message: 'Không tìm thấy file dữ liệu cũ trên GitHub.' };
+        }
+        const merged = mergeAppData(normalizeLoadedData(res.data), dataRef.current);
+        dataRef.current = merged;
+        setData(merged);
+        bcRef.current?.postMessage({ type: 'DATA_UPDATE', data: merged });
+        return {
+          ok: true,
+          message: `Đã kéo & gộp dữ liệu cũ từ GitHub (${merged.chatMessages.length} tin nhắn, ${merged.packs.length} bộ bài). Bấm "Đẩy toàn bộ lên Sheets" để chuyển sang Google Sheets nhé!`,
+        };
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : 'Lỗi kéo dữ liệu GitHub cũ.' };
+      }
+    },
+    []
+  );
+
+  const exportJson = useCallback(() => {
+    const blob = new Blob([JSON.stringify(dataRef.current, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `yen-nhi-study-backup-${todayKey()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const importJson = useCallback(
+    (rawJson: string): { ok: boolean; message: string } => {
+      try {
+        const parsed = JSON.parse(rawJson) as Partial<AppData>;
+        if (!parsed || !Array.isArray(parsed.packs)) {
+          return { ok: false, message: 'File JSON không đúng định dạng sao lưu.' };
+        }
+        const merged = mergeAppData(normalizeLoadedData(parsed), dataRef.current);
+        setData(merged);
+        dataRef.current = merged;
+        bcRef.current?.postMessage({ type: 'DATA_UPDATE', data: merged });
+        return {
+          ok: true,
+          message: `Đã gộp dữ liệu thành công! Hiện có ${merged.packs.length} bộ bài học.`,
+        };
+      } catch {
+        return { ok: false, message: 'Không đọc được file JSON. Kiểm tra lại file nhé!' };
+      }
+    },
+    []
+  );
+
+  // Derived counters
   const today = todayKey();
   const hasCheckedInToday = data.checkIns.some((c) => c.date === today);
   const todayCheckIn = data.checkIns.find((c) => c.date === today) || null;
 
-  // Most recent timestamp of a photo sent by current role
   const photoTimestamps: number[] = [];
   if (role === 'nhi' && data.checkIns[0]) {
     photoTimestamps.push(new Date(data.checkIns[0].timestamp).getTime());
@@ -1420,10 +2451,32 @@ export function useStudyStore() {
     if (m.uploadedBy === role) photoTimestamps.push(new Date(m.timestamp).getTime());
   }
   for (const cm of data.chatMessages) {
-    if (cm.sender === role && cm.photoDataUrl) photoTimestamps.push(new Date(cm.timestamp).getTime());
+    if (cm.sender === role && cm.photoDataUrl) {
+      photoTimestamps.push(new Date(cm.timestamp).getTime());
+    }
   }
   const lastMyPhotoTimestamp =
-    photoTimestamps.length > 0 ? Math.max(...photoTimestamps.filter((n) => Number.isFinite(n))) : null;
+    photoTimestamps.length > 0
+      ? Math.max(...photoTimestamps.filter((n) => Number.isFinite(n)))
+      : null;
+
+  const unreadChatCount = useMemo(() => {
+    if (activeView === 'chat') return 0;
+    return data.chatMessages.filter(
+      (m) => m.sender !== role && (!lastReadChatAt || m.timestamp > lastReadChatAt)
+    ).length;
+  }, [activeView, data.chatMessages, lastReadChatAt, role]);
+
+  const pendingChatIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const op of pendingOps) {
+      if (op.type === 'chat_send') {
+        const id = (op.payload as { id?: string })?.id || op.key;
+        if (id) s.add(id);
+      }
+    }
+    return s;
+  }, [pendingOps]);
 
   return {
     data,
@@ -1432,15 +2485,25 @@ export function useStudyStore() {
     hasCheckedInToday,
     todayCheckIn,
     lastMyPhotoTimestamp,
-    syncConfig,
+    sheetsConfig,
+    legacyGithubConfig,
     syncStatus,
     syncError,
     lastSyncedAt,
-    isSyncConfigured: isConfigValid(syncConfig),
+    syncRev,
+    pendingOpsCount: pendingOps.length,
+    pendingChatIds,
+    partnerPresence,
+    unreadChatCount,
+    connectBanner,
+    dismissConnectBanner: () => setConnectBanner(null),
+    isSyncConfigured: isSheetsConfigValid(sheetsConfig),
+    notifyTyping,
     addPack,
     deletePack,
     toggleLessonComplete,
     rateFlashcard,
+    recordSingleQuizAnswer,
     recordQuizAttempt,
     submitCheckIn,
     logStudyMinutes,
@@ -1475,9 +2538,21 @@ export function useStudyStore() {
     sendQuickPhoto,
     sendChatMessage,
     toggleLikeMessage,
+    upsertDailyHealthLog,
+    deleteDailyHealthField,
+    upsertCyclePeriod,
+    startPeriod,
+    endPeriod,
+    deleteCyclePeriod,
+    togglePeriodDay,
+    upsertHealthReminder,
+    deleteHealthReminder,
+    updateCycleSettings,
     pullNow,
-    pushNow,
-    updateSyncConfig,
+    pushFullNow,
+    flushOps,
+    updateSheetsConfig,
+    pullLegacyGitHub,
     exportJson,
     importJson,
   };

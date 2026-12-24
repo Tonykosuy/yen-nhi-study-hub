@@ -40,6 +40,7 @@ interface DashboardProps {
   onOpenTogether: () => void;
   onOpenLocation: () => void;
   onOpenLove: () => void;
+  onOpenHealth: (tab?: 'overview' | 'log') => void;
   onOpenCheckInModal: () => void;
   pomoMode: 'focus' | 'break';
   secondsLeft: number;
@@ -94,6 +95,7 @@ export function Dashboard({
   onOpenTogether,
   onOpenLocation,
   onOpenLove,
+  onOpenHealth,
   onOpenCheckInModal,
   pomoMode,
   secondsLeft,
@@ -362,10 +364,12 @@ export function Dashboard({
         onQuickAddTodo={onQuickAddTodo}
         locations={data.locations}
         togetherRoom={data.togetherRoom}
+        cycleHealth={data.cycleHealth}
         onOpenStats={onOpenStats}
         onOpenTogether={onOpenTogether}
         onOpenLocation={onOpenLocation}
         onOpenLove={onOpenLove}
+        onOpenHealth={onOpenHealth}
       />
 
       {/* Study Library */}

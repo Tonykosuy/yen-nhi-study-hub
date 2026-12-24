@@ -3,10 +3,15 @@ import type {
   BucketItem,
   ChatMessage,
   CheckInRecord,
+  CycleHealthData,
+  CyclePeriod,
+  CycleSettings,
+  DailyHealthLog,
   DailyQuestionAnswer,
   DailyStudyLog,
   DailyWellness,
   GitHubSyncConfig,
+  HealthReminder,
   LoveCoupon,
   LovePoke,
   MediaItem,
@@ -223,8 +228,116 @@ function mergeProgress(remote: PackProgress | undefined, local: PackProgress | u
   };
 }
 
-export function mergeAppData(remote: AppData | null, local: AppData): AppData {
+export function defaultCycleSettings(): CycleSettings {
+  return {
+    defaultCycleLength: 28,
+    defaultPeriodLength: 5,
+    waterGoalMl: 2250,
+    waterCupMl: 250,
+    shareCyclePhase: true,
+    shareMoodSymptoms: true,
+    shareIntimate: false,
+    periodAlertDaysBefore: 2,
+  };
+}
+
+export function mergeDeletedIds(
+  remote?: Record<string, string>,
+  local?: Record<string, string>
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(remote || {})) {
+    if (k && v) out[k] = v;
+  }
+  for (const [k, v] of Object.entries(local || {})) {
+    if (k && v && (!out[k] || v > out[k])) out[k] = v;
+  }
+  return out;
+}
+
+function isNotTombstoned(
+  deletedIds: Record<string, string>,
+  tombKey: string,
+  itemTimestamp?: string
+): boolean {
+  const tomb = deletedIds[tombKey];
+  if (!tomb) return true;
+  return Boolean(itemTimestamp && itemTimestamp > tomb);
+}
+
+export function mergeCycleHealth(
+  remote?: Partial<CycleHealthData>,
+  local?: CycleHealthData,
+  deletedIds: Record<string, string> = {}
+): CycleHealthData {
+  const baseSettings = local?.settings || defaultCycleSettings();
+  const rSettings = remote?.settings;
+  const settings: CycleSettings =
+    rSettings && (rSettings.updatedAt || '') > (baseSettings.updatedAt || '')
+      ? { ...defaultCycleSettings(), ...rSettings }
+      : { ...defaultCycleSettings(), ...baseSettings };
+
+  // Periods
+  const pMap = new Map<string, CyclePeriod>();
+  for (const p of [...(remote?.periods || []), ...(local?.periods || [])]) {
+    if (!p || !p.id || !p.startDate) continue;
+    const prev = pMap.get(p.id);
+    if (!prev || (p.updatedAt || '') >= (prev.updatedAt || '')) {
+      pMap.set(p.id, p);
+    }
+  }
+  const periods = Array.from(pMap.values())
+    .filter((p) => isNotTombstoned(deletedIds, `cyclePeriod:${p.id}`, p.updatedAt))
+    .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
+
+  // Daily logs
+  const dailyLogs: Record<string, DailyHealthLog> = {};
+  const allDates = uniqueStrings(
+    Object.keys(remote?.dailyLogs || {}),
+    Object.keys(local?.dailyLogs || {})
+  );
+  for (const d of allDates) {
+    const r = remote?.dailyLogs?.[d];
+    const l = local?.dailyLogs?.[d];
+    if (r && !l) dailyLogs[d] = r;
+    else if (!r && l) dailyLogs[d] = l;
+    else if (r && l) {
+      const winner = (l.updatedAt || '') >= (r.updatedAt || '') ? l : r;
+      const loser = winner === l ? r : l;
+      dailyLogs[d] = {
+        ...loser,
+        ...winner,
+        date: d,
+        sexActivities: winner.sexActivities || [],
+        moods: winner.moods || [],
+        symptoms: winner.symptoms || [],
+        discharge: winner.discharge || [],
+        otherMeds: winner.otherMeds || [],
+        waterMl: winner.waterMl ?? loser.waterMl,
+      };
+    }
+  }
+
+  // Reminders
+  const rMap = new Map<string, HealthReminder>();
+  for (const r of [...(remote?.reminders || []), ...(local?.reminders || [])]) {
+    if (!r || !r.id) continue;
+    const prev = rMap.get(r.id);
+    if (!prev || (r.updatedAt || '') >= (prev.updatedAt || '')) {
+      rMap.set(r.id, r);
+    }
+  }
+  const reminders = Array.from(rMap.values()).filter((r) =>
+    isNotTombstoned(deletedIds, `healthReminder:${r.id}`, r.updatedAt)
+  );
+
+  return { periods, dailyLogs, reminders, settings };
+}
+
+export function mergeAppData(remote: Partial<AppData> | null, local: AppData): AppData {
   if (!remote || typeof remote !== 'object') return local;
+
+  const deletedIds = mergeDeletedIds(remote.deletedIds, local.deletedIds);
 
   // Packs
   const packMap = new Map<string, StudyPack>();
@@ -238,9 +351,11 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
       packMap.set(p.id, p);
     }
   }
-  const packs = Array.from(packMap.values()).sort((a, b) =>
-    (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
-  );
+  const packs = Array.from(packMap.values())
+    .filter((p) => isNotTombstoned(deletedIds, `pack:${p.id}`, p.updatedAt || p.createdAt))
+    .sort((a, b) =>
+      (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+    );
 
   // Progress
   const allProgressKeys = uniqueStrings(
@@ -292,7 +407,7 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
   }
   const checkIns = Array.from(checkInMap.values())
     .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
-    .slice(0, 18);
+    .slice(0, 30);
 
   // Chat messages
   const chatMap = new Map<string, ChatMessage>();
@@ -300,11 +415,18 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     if (!m || !m.id) continue;
     const prev = chatMap.get(m.id);
     if (!prev) chatMap.set(m.id, m);
-    else chatMap.set(m.id, { ...prev, ...m, liked: Boolean(prev.liked || m.liked) });
+    else {
+      chatMap.set(m.id, {
+        ...prev,
+        ...m,
+        photoDataUrl: m.photoDataUrl || prev.photoDataUrl,
+        liked: Boolean(prev.liked || m.liked),
+      });
+    }
   }
   const chatMessages = Array.from(chatMap.values())
     .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
-    .slice(-80);
+    .slice(-250);
 
   // Schedule
   const schedMap = new Map<string, ScheduleItem>();
@@ -313,13 +435,16 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     const prev = schedMap.get(s.id);
     if (!prev) schedMap.set(s.id, s);
     else {
+      const newer = (s.updatedAt || '') >= (prev.updatedAt || '') ? s : prev;
       schedMap.set(s.id, {
-        ...s,
+        ...newer,
         doneDates: uniqueStrings(prev.doneDates || [], s.doneDates || []),
       });
     }
   }
-  const schedule = Array.from(schedMap.values());
+  const schedule = Array.from(schedMap.values()).filter((s) =>
+    isNotTombstoned(deletedIds, `schedule:${s.id}`, s.updatedAt)
+  );
 
   // Todos
   const todoMap = new Map<string, TodoItem>();
@@ -333,9 +458,9 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
       todoMap.set(t.id, { ...newer, done: Boolean(newer.done) });
     }
   }
-  const todos = Array.from(todoMap.values()).sort((a, b) =>
-    (b.createdAt || '').localeCompare(a.createdAt || '')
-  );
+  const todos = Array.from(todoMap.values())
+    .filter((t) => isNotTombstoned(deletedIds, `todo:${t.id}`, t.updatedAt || t.createdAt))
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
   // Partner statuses
   const rSt = remote.partnerStatuses;
@@ -361,17 +486,19 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
   // Together room
   const rRoom = remote.togetherRoom;
   const lRoom = local.togetherRoom;
-  const useRemoteRoom = (rRoom?.updatedAt || '') > (lRoom?.updatedAt || '');
+  const useRemoteRoom = Boolean(rRoom && (rRoom.updatedAt || '') > (lRoom?.updatedAt || ''));
   const playlistMap = new Map<string, MediaItem>();
   for (const item of [...(rRoom?.playlist || []), ...(lRoom?.playlist || [])]) {
     if (item && item.id) playlistMap.set(item.id, item);
   }
   const togetherRoom = {
-    ...(useRemoteRoom ? rRoom : lRoom),
-    playlist: Array.from(playlistMap.values()),
+    ...(useRemoteRoom ? rRoom! : lRoom),
+    playlist: Array.from(playlistMap.values()).filter((m) =>
+      isNotTombstoned(deletedIds, `media:${m.id}`, m.addedAt)
+    ),
   };
 
-  // Shared memories (merge likes max & comments union, newest first, cap 20)
+  // Shared memories (merge likes max & comments union, newest first, cap 40)
   const memMap = new Map<string, SharedMemory>();
   for (const m of [...(remote.sharedMemories || []), ...(local.sharedMemories || [])]) {
     if (!m || !m.id) continue;
@@ -386,6 +513,7 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
       memMap.set(m.id, {
         ...prev,
         ...m,
+        photoDataUrl: m.photoDataUrl || prev.photoDataUrl,
         likes: Math.max(prev.likes || 0, m.likes || 0),
         comments: Array.from(cMap.values()).sort((a, b) =>
           (a.timestamp || '').localeCompare(b.timestamp || '')
@@ -394,17 +522,18 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     }
   }
   const sharedMemories = Array.from(memMap.values())
+    .filter((m) => isNotTombstoned(deletedIds, `sharedMemories:${m.id}`, m.timestamp))
     .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
-    .slice(0, 20);
+    .slice(0, 40);
 
-  // Love pokes (dedup by id, newest first, cap 30)
+  // Love pokes (dedup by id, newest first, cap 50)
   const pokeMap = new Map<string, LovePoke>();
   for (const p of [...(remote.lovePokes || []), ...(local.lovePokes || [])]) {
     if (p && p.id) pokeMap.set(p.id, p);
   }
   const lovePokes = Array.from(pokeMap.values())
     .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
-    .slice(0, 30);
+    .slice(0, 50);
 
   // Daily question answers (merge nhi & phuc per date)
   const dailyAnswers: Record<string, DailyQuestionAnswer> = {};
@@ -444,24 +573,29 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
       });
     }
   }
-  const coupons = Array.from(couponMap.values());
+  const coupons = Array.from(couponMap.values()).filter((c) =>
+    isNotTombstoned(deletedIds, `coupons:${c.id}`, c.updatedAt || c.createdAt)
+  );
 
-  // Bucket list (dedup by id, OR done)
+  // Bucket list (dedup by id, newer wins)
   const bucketMap = new Map<string, BucketItem>();
   for (const b of [...(remote.bucketList || []), ...(local.bucketList || [])]) {
     if (!b || !b.id) continue;
     const prev = bucketMap.get(b.id);
     if (!prev) bucketMap.set(b.id, b);
     else {
+      const newer = (b.updatedAt || b.createdAt || '') >= (prev.updatedAt || prev.createdAt || '') ? b : prev;
       bucketMap.set(b.id, {
         ...prev,
-        ...b,
-        done: Boolean(prev.done || b.done),
-        doneDate: b.doneDate || prev.doneDate,
+        ...newer,
+        done: Boolean(newer.done),
+        doneDate: newer.done ? newer.doneDate || prev.doneDate : undefined,
       });
     }
   }
-  const bucketList = Array.from(bucketMap.values());
+  const bucketList = Array.from(bucketMap.values()).filter((b) =>
+    isNotTombstoned(deletedIds, `bucketList:${b.id}`, b.updatedAt || b.createdAt)
+  );
 
   const lovePoints = Math.max(remote.lovePoints || 0, local.lovePoints || 0);
 
@@ -475,6 +609,9 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
   const rStreak = remote.streak || { current: 0, best: 0, lastStudyDate: null };
   const lStreak = local.streak || { current: 0, best: 0, lastStudyDate: null };
   const useLocalStreak = (lStreak.lastStudyDate || '') >= (rStreak.lastStudyDate || '');
+
+  // CycleHealth
+  const cycleHealth = mergeCycleHealth(remote.cycleHealth, local.cycleHealth, deletedIds);
 
   return {
     version: 1,
@@ -502,6 +639,8 @@ export function mergeAppData(remote: AppData | null, local: AppData): AppData {
     bucketList,
     lovePoints,
     coupleMeta,
+    cycleHealth,
+    deletedIds,
   };
 }
 

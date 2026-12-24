@@ -16,7 +16,7 @@ export const TRIET_HOC_PACK: StudyPack = {
   emoji: '🏛️',
   colorTheme: 'lavender',
   summary:
-    'Notebook ôn tập trọn bộ 314 câu hỏi trắc nghiệm từ file CÂU HỎI TRIẾT HỌC (69 trang), kèm 6 bài tóm tắt trọng tâm, sơ đồ tư duy 3 cấp, 24 flashcard vàng và lưu tiến trình chinh phục tự động trên GitHub cho Yến Nhi!',
+    'Notebook ôn tập trọn bộ 314 câu hỏi trắc nghiệm từ file CÂU HỎI TRIẾT HỌC (69 trang), kèm 6 bài tóm tắt trọng tâm, sơ đồ tư duy 3 cấp, 24 flashcard vàng và lưu tiến trình chinh phục trực tiếp qua Google Sheets cho Yến Nhi!',
   estimatedMinutes: 120,
   createdAt: '2026-12-23T08:15:00.000Z',
   updatedAt: '2026-12-23T08:15:00.000Z',

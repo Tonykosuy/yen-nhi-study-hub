@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Heart } from 'lucide-react';
+import { Check, Heart, X } from 'lucide-react';
 import { CoupleActivities } from './components/CoupleActivities';
 import { CoupleChat } from './components/CoupleChat';
+import { CycleHealthTracker, type HealthSubTab } from './components/CycleHealthTracker';
 import { Dashboard } from './components/Dashboard';
 import { GeminiImporter } from './components/GeminiImporter';
-import { GitHubSyncModal } from './components/GitHubSyncModal';
 import { LocationTracker } from './components/LocationTracker';
 import { MemoriesGallery } from './components/MemoriesGallery';
 import { Navbar } from './components/Navbar';
 import {
   FloatingPomodoroBar,
+  HealthReminderToast,
   MandatoryBreakModal,
   PhotoReminderModal,
   StudyCheckInGate,
@@ -17,18 +18,24 @@ import {
 } from './components/Overlays';
 import { StudyStatsSchedule } from './components/StudyStatsSchedule';
 import { StudyWorkspace } from './components/StudyWorkspace';
+import { SyncModal } from './components/SyncModal';
 import { TogetherHub } from './components/TogetherHub';
-import { useStudyStore } from './hooks/useStudyStore';
+import { todayKey, useStudyStore } from './hooks/useStudyStore';
 import { useWellnessTimers } from './hooks/useWellnessTimers';
-import type { AppView, StudyPack, WorkspaceTab } from './types/study';
+import type { AppView, HealthReminder, StudyPack, WorkspaceTab } from './types/study';
 
 export function App() {
-  const store = useStudyStore();
   const [view, setView] = useState<AppView>('dashboard');
+  const [healthInitialTab, setHealthInitialTab] = useState<HealthSubTab>('overview');
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('lessons');
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [checkInModalOpen, setCheckInModalOpen] = useState(false);
+
+  const [dueReminder, setDueReminder] = useState<HealthReminder | null>(null);
+  const [dismissedRemKeys, setDismissedRemKeys] = useState<Record<string, number>>({});
+
+  const store = useStudyStore(view);
 
   const isGateLocked = store.role === 'nhi' && !store.hasCheckedInToday;
   const photoReminderHours = store.data.coupleMeta.photoReminderHours || 6;
@@ -52,6 +59,63 @@ export function App() {
     }, 60000);
     return () => window.clearInterval(t);
   }, [isGateLocked, view, timers.isRunning, store.logStudyMinutes]);
+
+  // Scheduled Health & Medication Reminder checker (every 30s)
+  useEffect(() => {
+    if (isGateLocked || store.role !== 'nhi') return;
+    const checkReminders = () => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const hhmm = `${hh}:${mm}`;
+      const today = todayKey(now);
+      const jsDay = now.getDay();
+      const vnDay = jsDay === 0 ? 7 : jsDay;
+      const todayLog = store.data.cycleHealth.dailyLogs[today];
+
+      for (const rem of store.data.cycleHealth.reminders || []) {
+        if (!rem.enabled) continue;
+        if (rem.daysOfWeek.length > 0 && !rem.daysOfWeek.includes(vnDay)) continue;
+        if (rem.time !== hhmm) continue;
+        if (rem.type === 'oc' && todayLog?.ocStatus === 'on_time') continue;
+
+        const key = `${today}:${rem.id}`;
+        const snoozeUntil = dismissedRemKeys[key] || 0;
+        if (Date.now() < snoozeUntil) continue;
+        setDueReminder(rem);
+        break;
+      }
+    };
+    checkReminders();
+    const t = window.setInterval(checkReminders, 30000);
+    return () => window.clearInterval(t);
+  }, [
+    isGateLocked,
+    store.role,
+    store.data.cycleHealth.reminders,
+    store.data.cycleHealth.dailyLogs,
+    dismissedRemKeys,
+  ]);
+
+  const handleReminderDone = () => {
+    if (!dueReminder) return;
+    const today = todayKey();
+    if (dueReminder.type === 'oc') {
+      const nowTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      store.upsertDailyHealthLog(today, { ocStatus: 'on_time', ocTime: nowTime });
+    } else if (dueReminder.type === 'water') {
+      store.addWaterCup();
+    }
+    setDismissedRemKeys((prev) => ({ ...prev, [`${today}:${dueReminder.id}`]: Date.now() + 86400000 }));
+    setDueReminder(null);
+  };
+
+  const handleReminderSnooze = () => {
+    if (!dueReminder) return;
+    const today = todayKey();
+    setDismissedRemKeys((prev) => ({ ...prev, [`${today}:${dueReminder.id}`]: Date.now() + 15 * 60000 }));
+    setDueReminder(null);
+  };
 
   const selectedPack = store.data.packs.find((p) => p.id === selectedPackId) || null;
 
@@ -80,6 +144,12 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenHealth = (tab: HealthSubTab = 'overview') => {
+    setHealthInitialTab(tab);
+    setView('health');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const renderDashboard = () => (
     <Dashboard
       data={store.data}
@@ -93,6 +163,7 @@ export function App() {
       onOpenTogether={() => handleNavigate('together')}
       onOpenLocation={() => handleNavigate('location')}
       onOpenLove={() => handleNavigate('love')}
+      onOpenHealth={handleOpenHealth}
       onOpenCheckInModal={() => setCheckInModalOpen(true)}
       pomoMode={timers.pomoMode}
       secondsLeft={timers.secondsLeft}
@@ -131,8 +202,27 @@ export function App() {
         packCount={store.data.packs.length}
         role={store.role}
         onToggleRole={() => store.setRole(store.role === 'nhi' ? 'phuc' : 'nhi')}
-        chatCount={store.data.chatMessages.length}
+        unreadChatCount={store.unreadChatCount}
+        pendingOpsCount={store.pendingOpsCount}
       />
+
+      {/* Auto-connect banner when opened from Magic Invite Link */}
+      {store.connectBanner && (
+        <div className="max-w-4xl mx-auto px-4 pt-3 w-full">
+          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-200 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2 shadow-sm animate-pop-in">
+            <span className="inline-flex items-center gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+              {store.connectBanner}
+            </span>
+            <button
+              onClick={store.dismissConnectBanner}
+              className="text-emerald-600 hover:text-emerald-900 p-0.5 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 pt-5 sm:pt-7 overflow-x-hidden">
         {view === 'dashboard' && renderDashboard()}
@@ -149,10 +239,30 @@ export function App() {
             onRateFlashcard={(cardId, rating) =>
               store.rateFlashcard(selectedPack.id, cardId, rating)
             }
+            onRecordSingleAnswer={store.recordSingleQuizAnswer}
             onRecordQuiz={store.recordQuizAttempt}
           />
         )}
         {view === 'workspace' && !selectedPack && renderDashboard()}
+
+        {view === 'health' && (
+          <CycleHealthTracker
+            key={healthInitialTab}
+            cycleHealth={store.data.cycleHealth}
+            role={store.role}
+            initialTab={healthInitialTab}
+            onUpsertDailyLog={store.upsertDailyHealthLog}
+            onDeleteDailyField={store.deleteDailyHealthField}
+            onStartPeriod={store.startPeriod}
+            onEndPeriod={store.endPeriod}
+            onTogglePeriodDay={store.togglePeriodDay}
+            onDeletePeriod={store.deleteCyclePeriod}
+            onUpsertReminder={store.upsertHealthReminder}
+            onDeleteReminder={store.deleteHealthReminder}
+            onUpdateSettings={store.updateCycleSettings}
+            onSendChat={store.sendChatMessage}
+          />
+        )}
 
         {view === 'stats' && (
           <StudyStatsSchedule
@@ -216,7 +326,7 @@ export function App() {
             onUpdateLocation={store.updatePartnerLocation}
             isSyncConfigured={store.isSyncConfigured}
             syncStatus={store.syncStatus}
-            onPullSync={store.pullNow}
+            onPullSync={() => store.pullNow()}
             onOpenSyncModal={() => setSyncModalOpen(true)}
           />
         )}
@@ -230,7 +340,10 @@ export function App() {
             onToggleLike={store.toggleLikeMessage}
             isSyncConfigured={store.isSyncConfigured}
             syncStatus={store.syncStatus}
-            onPullSync={store.pullNow}
+            partnerPresence={store.partnerPresence}
+            pendingChatIds={store.pendingChatIds}
+            onNotifyTyping={store.notifyTyping}
+            onPullSync={() => store.pullNow()}
             onOpenSyncModal={() => setSyncModalOpen(true)}
           />
         )}
@@ -286,9 +399,28 @@ export function App() {
       />
 
       <WaterReminderToast
-        open={!isGateLocked && !timers.isBreakLocked && !timers.showPhotoReminder && timers.showWaterReminder}
+        open={
+          !isGateLocked &&
+          !timers.isBreakLocked &&
+          !timers.showPhotoReminder &&
+          !dueReminder &&
+          timers.showWaterReminder
+        }
         onDrink={timers.drinkWaterNow}
         onSnooze={timers.snoozeWaterReminder}
+      />
+
+      <HealthReminderToast
+        open={!isGateLocked && !timers.isBreakLocked && !timers.showPhotoReminder && Boolean(dueReminder)}
+        label={dueReminder?.label || ''}
+        time={dueReminder?.time || ''}
+        type={dueReminder?.type || 'oc'}
+        onDone={handleReminderDone}
+        onSnooze={handleReminderSnooze}
+        onOpenHealth={() => {
+          setDueReminder(null);
+          handleOpenHealth('log');
+        }}
       />
 
       <FloatingPomodoroBar
@@ -305,16 +437,23 @@ export function App() {
         onToggle={timers.togglePomodoro}
       />
 
-      <GitHubSyncModal
+      <SyncModal
         open={syncModalOpen}
         onClose={() => setSyncModalOpen(false)}
-        config={store.syncConfig}
+        role={store.role}
+        sheetsConfig={store.sheetsConfig}
+        legacyGithubConfig={store.legacyGithubConfig}
         syncStatus={store.syncStatus}
         syncError={store.syncError}
         lastSyncedAt={store.lastSyncedAt}
-        onSaveConfig={store.updateSyncConfig}
+        syncRev={store.syncRev}
+        pendingOpsCount={store.pendingOpsCount}
+        partnerPresence={store.partnerPresence}
+        onSaveSheetsConfig={store.updateSheetsConfig}
         onPull={store.pullNow}
-        onPush={store.pushNow}
+        onPushFull={store.pushFullNow}
+        onFlushOps={store.flushOps}
+        onPullLegacyGitHub={store.pullLegacyGitHub}
         onExportJson={store.exportJson}
         onImportJson={store.importJson}
       />

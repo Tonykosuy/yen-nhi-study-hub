@@ -661,3 +661,75 @@ export function FloatingPomodoroBar({
     </div>
   );
 }
+
+/* ==================== 5. HEALTH & MEDICATION REMINDER TOAST ==================== */
+interface HealthReminderToastProps {
+  open: boolean;
+  label: string;
+  time: string;
+  type: 'oc' | 'other_med' | 'water' | 'period';
+  onDone: () => void;
+  onSnooze: () => void;
+  onOpenHealth: () => void;
+}
+
+export function HealthReminderToast({
+  open,
+  label,
+  time,
+  type,
+  onDone,
+  onSnooze,
+  onOpenHealth,
+}: HealthReminderToastProps) {
+  if (!open) return null;
+
+  const emoji = type === 'oc' ? '💊' : type === 'other_med' ? '🧪' : type === 'water' ? '💧' : '🩸';
+  const doneText = type === 'oc' ? 'Đã uống đúng giờ ✓' : type === 'water' ? 'Đã uống 1 ly ✓' : 'Đã ghi nhận ✓';
+
+  return (
+    <div className="fixed bottom-24 lg:bottom-6 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-40 bg-white/98 backdrop-blur-md border-2 border-rose-200 rounded-3xl p-4 shadow-2xl shadow-pink-200/70 space-y-3 animate-pop-in">
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-pink-200 flex items-center justify-center text-xl shrink-0">
+          {emoji}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-bold uppercase text-rose-500 flex items-center gap-1">
+            <Clock className="w-3 h-3" /> Lời nhắc sức khỏe • {time}
+          </div>
+          <div className="font-display font-bold text-sm text-rose-950 leading-snug mt-0.5">
+            {label}
+          </div>
+        </div>
+        <button
+          onClick={onSnooze}
+          className="text-rose-300 hover:text-rose-500 p-1 cursor-pointer"
+          title="Đóng"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={onDone}
+          className="cute-btn flex-1 bg-gradient-to-r from-rose-400 to-pink-500 text-white text-xs font-bold px-3 py-2 rounded-xl cursor-pointer inline-flex items-center justify-center gap-1"
+        >
+          <Check className="w-3.5 h-3.5" />
+          {doneText}
+        </button>
+        <button
+          onClick={onSnooze}
+          className="cute-btn bg-pink-50 hover:bg-pink-100 text-rose-700 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer"
+        >
+          Sau 15p
+        </button>
+        <button
+          onClick={onOpenHealth}
+          className="cute-btn bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer"
+        >
+          Mở
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -122,6 +122,7 @@ export interface ScheduleItem {
   subject: string;
   doneDates: string[];
   color: ThemeColor;
+  updatedAt?: string;
 }
 
 export interface TodoItem {
@@ -222,6 +223,7 @@ export interface LoveCoupon {
   redeemed: boolean;
   redeemedAt?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface BucketItem {
@@ -232,6 +234,7 @@ export interface BucketItem {
   doneDate?: string;
   createdBy: UserRole;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface CoupleMeta {
@@ -241,6 +244,131 @@ export interface CoupleMeta {
   photoReminderHours?: number;
   countdowns: CountdownItem[];
   updatedAt?: string;
+}
+
+/* ==================== MENSTRUAL CYCLE & WOMEN'S HEALTH ==================== */
+
+export type FlowIntensity = 'none' | 'spotting' | 'light' | 'medium' | 'heavy' | 'clots';
+
+export type SexActivityId =
+  | 'no_sex'
+  | 'protected_sex'
+  | 'unprotected_sex'
+  | 'oral_sex'
+  | 'anal_sex'
+  | 'masturbation'
+  | 'sensual_touch'
+  | 'sex_toys'
+  | 'orgasm';
+
+export type LibidoLevel = 'high' | 'normal' | 'low';
+
+export type HealthMoodId =
+  | 'calm'
+  | 'happy'
+  | 'energetic'
+  | 'frisky'
+  | 'mood_swings'
+  | 'irritated'
+  | 'sad'
+  | 'anxious'
+  | 'depressed'
+  | 'guilty'
+  | 'obsessive_thoughts'
+  | 'low_energy'
+  | 'apathetic'
+  | 'confused'
+  | 'self_critical';
+
+export type HealthSymptomId =
+  | 'everything_fine'
+  | 'cramps'
+  | 'tender_breasts'
+  | 'headache'
+  | 'acne'
+  | 'backache'
+  | 'fatigue'
+  | 'cravings'
+  | 'insomnia'
+  | 'abdominal_pain'
+  | 'vaginal_itching'
+  | 'vaginal_dryness';
+
+export type DischargeId =
+  | 'no_discharge'
+  | 'creamy'
+  | 'watery'
+  | 'sticky'
+  | 'egg_white'
+  | 'spotting'
+  | 'unusual'
+  | 'clumpy_white'
+  | 'gray';
+
+export type OcPillStatus = 'on_time' | 'yesterday' | 'late' | 'missed';
+
+export interface OtherMedicationItem {
+  id: string;
+  name: string;
+  dosage?: string;
+  time?: string;
+}
+
+export interface DailyHealthLog {
+  date: string; // YYYY-MM-DD
+  flow?: FlowIntensity;
+  sexActivities: SexActivityId[];
+  libido?: LibidoLevel;
+  moods: HealthMoodId[];
+  symptoms: HealthSymptomId[];
+  discharge: DischargeId[];
+  ocStatus?: OcPillStatus;
+  ocTime?: string;
+  otherMeds: OtherMedicationItem[];
+  waterMl?: number;
+  weightKg?: number;
+  bbtCelsius?: number;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface CyclePeriod {
+  id: string;
+  startDate: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  note?: string;
+  updatedAt: string;
+}
+
+export type HealthReminderType = 'oc' | 'other_med' | 'water' | 'period';
+
+export interface HealthReminder {
+  id: string;
+  type: HealthReminderType;
+  label: string;
+  time: string; // HH:MM
+  enabled: boolean;
+  daysOfWeek: number[]; // 1 = T2 ... 7 = CN, empty = every day
+  updatedAt: string;
+}
+
+export interface CycleSettings {
+  defaultCycleLength: number;
+  defaultPeriodLength: number;
+  waterGoalMl: number;
+  waterCupMl: number;
+  shareCyclePhase: boolean;
+  shareMoodSymptoms: boolean;
+  shareIntimate: boolean;
+  periodAlertDaysBefore: number;
+  updatedAt?: string;
+}
+
+export interface CycleHealthData {
+  periods: CyclePeriod[];
+  dailyLogs: Record<string, DailyHealthLog>;
+  reminders: HealthReminder[];
+  settings: CycleSettings;
 }
 
 export interface AppData {
@@ -265,6 +393,8 @@ export interface AppData {
   bucketList: BucketItem[];
   lovePoints: number;
   coupleMeta: CoupleMeta;
+  cycleHealth: CycleHealthData;
+  deletedIds?: Record<string, string>;
 }
 
 export interface GitHubSyncConfig {
@@ -274,6 +404,67 @@ export interface GitHubSyncConfig {
   filePath: string;
   token: string;
   autoSync: boolean;
+}
+
+export interface SheetsSyncConfig {
+  webAppUrl: string;
+  roomKey: string;
+  autoSync: boolean;
+  pollIntervalMs?: number;
+}
+
+export interface PartnerPresenceInfo {
+  lastSeen: number;
+  typing?: boolean;
+  view?: AppView;
+}
+
+export interface PartnerPresenceState {
+  nhi?: PartnerPresenceInfo;
+  phuc?: PartnerPresenceInfo;
+}
+
+export type SyncChannelRevs = Record<string, number>;
+
+export type SyncOpType =
+  | 'chat_send'
+  | 'chat_like'
+  | 'progress_upsert'
+  | 'study_log_upsert'
+  | 'wellness_upsert'
+  | 'meta_patch'
+  | 'schedule_upsert'
+  | 'schedule_delete'
+  | 'todo_upsert'
+  | 'todo_delete'
+  | 'pack_upsert'
+  | 'pack_delete'
+  | 'couple_upsert'
+  | 'couple_delete'
+  | 'cycle_period_upsert'
+  | 'cycle_period_delete'
+  | 'health_log_upsert'
+  | 'health_log_delete'
+  | 'health_reminder_upsert'
+  | 'health_reminder_delete';
+
+export interface SyncOp {
+  opId: string;
+  type: SyncOpType;
+  key?: string;
+  payload: unknown;
+  createdAt: string;
+}
+
+export interface SheetDiagnostics {
+  ok: boolean;
+  spreadsheetName?: string;
+  rev: number;
+  channelRevs?: SyncChannelRevs;
+  stats: Record<string, number>;
+  serverTime: string;
+  presence?: PartnerPresenceState;
+  message?: string;
 }
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
@@ -286,5 +477,6 @@ export type AppView =
   | 'together'
   | 'location'
   | 'chat'
-  | 'love';
+  | 'love'
+  | 'health';
 export type WorkspaceTab = 'lessons' | 'mindmap' | 'flashcards' | 'quiz';

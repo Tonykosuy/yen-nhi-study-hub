@@ -14,6 +14,7 @@ interface StudyWorkspaceProps {
   onBack: () => void;
   onToggleLesson: (lessonId: string) => void;
   onRateFlashcard: (cardId: string, rating: 'mastered' | 'review') => void;
+  onRecordSingleAnswer: (packId: string, questionId: string, isCorrect: boolean) => void;
   onRecordQuiz: (attempt: QuizAttempt, answeredCorrectIds: string[]) => void;
 }
 
@@ -25,6 +26,7 @@ export function StudyWorkspace({
   onBack,
   onToggleLesson,
   onRateFlashcard,
+  onRecordSingleAnswer,
   onRecordQuiz,
 }: StudyWorkspaceProps) {
   const style = THEME_STYLES[pack.colorTheme] || THEME_STYLES.pink;
@@ -153,6 +155,9 @@ export function StudyWorkspace({
           <QuizView
             pack={pack}
             progress={progress}
+            onRecordSingleAnswer={(questionId, isCorrect) =>
+              onRecordSingleAnswer(pack.id, questionId, isCorrect)
+            }
             onRecordAttempt={onRecordQuiz}
           />
         )}

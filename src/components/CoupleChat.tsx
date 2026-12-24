@@ -9,9 +9,15 @@ import {
   CloudOff,
 } from 'lucide-react';
 import { assetUrl, STICKERS } from '../data/memories';
-import { compressImageFile } from '../utils/imageCompress';
+import { compressImageSmart } from '../utils/imageCompress';
 import { playChime } from '../utils/soundEffects';
-import type { ChatMessage, StickerKey, SyncStatus, UserRole } from '../types/study';
+import type {
+  ChatMessage,
+  PartnerPresenceState,
+  StickerKey,
+  SyncStatus,
+  UserRole,
+} from '../types/study';
 
 interface CoupleChatProps {
   messages: ChatMessage[];
@@ -21,6 +27,9 @@ interface CoupleChatProps {
   onToggleLike: (id: string) => void;
   isSyncConfigured: boolean;
   syncStatus: SyncStatus;
+  partnerPresence: PartnerPresenceState;
+  pendingChatIds: Set<string>;
+  onNotifyTyping: (isTyping: boolean) => void;
   onPullSync: () => Promise<{ ok: boolean; message: string }>;
   onOpenSyncModal: () => void;
 }
@@ -56,6 +65,9 @@ export function CoupleChat({
   onToggleLike,
   isSyncConfigured,
   syncStatus,
+  partnerPresence,
+  pendingChatIds,
+  onNotifyTyping,
   onPullSync,
   onOpenSyncModal,
 }: CoupleChatProps) {
@@ -67,19 +79,37 @@ export function CoupleChat({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const typingTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  // Auto-poll GitHub every 25s while chat is open
   useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+      onNotifyTyping(false);
+    };
+  }, [onNotifyTyping]);
+
+  const partnerRole: UserRole = role === 'nhi' ? 'phuc' : 'nhi';
+  const partnerInfo = partnerPresence[partnerRole];
+  const partnerName = partnerRole === 'nhi' ? 'Nhi' : 'Phúc';
+  const ageMs = partnerInfo ? Date.now() - partnerInfo.lastSeen : Infinity;
+  const partnerOnline = ageMs < 25000;
+  const partnerTyping = Boolean(partnerInfo?.typing && ageMs < 15000);
+
+  const handleTypingChange = (val: string) => {
+    setText(val);
     if (!isSyncConfigured) return;
-    const t = window.setInterval(() => {
-      void onPullSync();
-    }, 25000);
-    return () => window.clearInterval(t);
-  }, [isSyncConfigured, onPullSync]);
+    if (val.trim()) {
+      onNotifyTyping(true);
+      if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = window.setTimeout(() => onNotifyTyping(false), 3500);
+    } else {
+      onNotifyTyping(false);
+    }
+  };
 
   const handleSendText = (customText?: string) => {
     const content = (customText ?? text).trim();
@@ -87,6 +117,8 @@ export function CoupleChat({
     onSendMessage({ sender: role, text: content });
     playChime('message');
     if (customText === undefined) setText('');
+    if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+    onNotifyTyping(false);
   };
 
   const handleSendSticker = (key: StickerKey) => {
@@ -100,7 +132,7 @@ export function CoupleChat({
     if (!file) return;
     setUploading(true);
     try {
-      const dataUrl = await compressImageFile(file, 640, 0.72);
+      const dataUrl = await compressImageSmart(file, 560, 42000);
       onSendMessage({
         sender: role,
         text: text.trim() || undefined,
@@ -139,8 +171,16 @@ export function CoupleChat({
               <h1 className="font-display font-bold text-base sm:text-lg text-rose-900 leading-tight">
                 Góc Nhắn Tin Riêng 💖
               </h1>
-              <p className="text-[11px] font-medium text-rose-600/85">
-                Phúc 💙 ↔ Nhi 💖 • Gửi ảnh, sticker & lời thương
+              <p className="text-[11px] font-medium text-rose-600/85 flex items-center gap-1.5">
+                {isSyncConfigured ? (
+                  partnerOnline ? (
+                    <span className="text-emerald-600 font-bold">🟢 {partnerName} đang online</span>
+                  ) : (
+                    <span>⚪ {partnerName} offline • sync trực tiếp 3s</span>
+                  )
+                ) : (
+                  'Phúc 💙 ↔ Nhi 💖 • Gửi ảnh, sticker & lời thương'
+                )}
               </p>
             </div>
           </div>
@@ -163,7 +203,7 @@ export function CoupleChat({
               <button
                 onClick={handleManualSync}
                 className="cute-btn inline-flex items-center gap-1 bg-white hover:bg-pink-50 text-rose-700 border border-pink-200 text-[11px] font-bold px-2.5 py-1.5 rounded-full cursor-pointer"
-                title="Tải tin nhắn mới nhất từ GitHub"
+                title="Tải tin nhắn mới nhất từ Google Sheets"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${refreshing || syncStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -174,7 +214,7 @@ export function CoupleChat({
               <button
                 onClick={onOpenSyncModal}
                 className="cute-btn inline-flex items-center gap-1 bg-white text-amber-700 border border-amber-200 text-[11px] font-bold px-2.5 py-1.5 rounded-full cursor-pointer"
-                title="Kết nối GitHub để nhắn tin giữa 2 máy"
+                title="Kết nối Google Sheets để nhắn tin trực tiếp 2 máy"
               >
                 <CloudOff className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Bật sync 2 máy</span>
@@ -183,11 +223,11 @@ export function CoupleChat({
           </div>
         </div>
 
-        {/* Sync hint strip if offline */}
-        {!isSyncConfigured && (
+        {/* Sync hint strip */}
+        {!isSyncConfigured ? (
           <div className="bg-amber-50/90 border-b border-amber-100 px-4 py-1.5 text-[11px] text-amber-800 flex items-center justify-between gap-2">
             <span>
-              Tin nhắn đang lưu trên máy này. Bật <strong>Kết nối GitHub</strong> để 2 đứa nhắn qua lại giữa điện thoại & laptop nha!
+              Tin nhắn đang lưu trên máy này. Bật <strong>Đồng bộ Google Sheets</strong> để 2 đứa nhắn trực tiếp theo thời gian thực giữa 2 máy nha!
             </span>
             <button
               onClick={onOpenSyncModal}
@@ -195,6 +235,11 @@ export function CoupleChat({
             >
               Cài đặt
             </button>
+          </div>
+        ) : (
+          <div className="bg-emerald-50/80 border-b border-emerald-100 px-4 py-1 text-[10.5px] font-semibold text-emerald-700 flex items-center justify-between gap-2">
+            <span>⚡ Đồng bộ trực tiếp Google Sheets mỗi 3 giây</span>
+            {syncStatus === 'syncing' && <span>Đang cập nhật...</span>}
           </div>
         )}
 
@@ -216,6 +261,11 @@ export function CoupleChat({
                     hour: '2-digit',
                     minute: '2-digit',
                   })}
+                  {isMine && isSyncConfigured && (
+                    <span className="ml-1.5">
+                      {pendingChatIds.has(msg.id) ? '• Đang gửi...' : '• ✓'}
+                    </span>
+                  )}
                 </span>
 
                 <div className="relative group max-w-[82%] sm:max-w-[70%]">
@@ -281,6 +331,12 @@ export function CoupleChat({
               </div>
             );
           })}
+          {partnerTyping && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-rose-500 px-2 animate-pulse">
+              <span>{partnerName} đang nhắn</span>
+              <span className="tracking-widest">...</span>
+            </div>
+          )}
           <div ref={bottomRef} />
         </div>
 
@@ -352,7 +408,8 @@ export function CoupleChat({
           <input
             type="text"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => handleTypingChange(e.target.value)}
+            onBlur={() => onNotifyTyping(false)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
