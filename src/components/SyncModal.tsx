@@ -322,7 +322,7 @@ export function SyncModal({
               { id: 'live', label: 'Google Sheets Live', icon: Cloud },
               { id: 'email', label: 'Email 10h & 20h', icon: Mail },
               { id: 'invite', label: 'Mời 2 máy (QR)', icon: QrCode },
-              { id: 'script', label: 'Code.gs v1.4', icon: ShieldCheck },
+              { id: 'script', label: 'Code.gs v1.4.1', icon: ShieldCheck },
               { id: 'backup', label: 'Sao lưu', icon: Download },
             ] as { id: TabKey; label: string; icon: typeof Cloud }[]
           ).map((t) => {
@@ -494,7 +494,7 @@ export function SyncModal({
             <div className="space-y-4">
               {emailWarning && (
                 <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-4 text-xs text-amber-900 space-y-2">
-                  <div className="font-bold">⚠️ Cần cập nhật Code.gs lên v1.4.0 để kích hoạt Email 10h &amp; 20h:</div>
+                  <div className="font-bold">⚠️ Cần cập nhật Code.gs lên v1.4.1 để kích hoạt Email 10h &amp; 20h chống thư rác (Spam):</div>
                   <p>{emailWarning}</p>
                   <button
                     type="button"
@@ -502,7 +502,7 @@ export function SyncModal({
                     className="cute-btn inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold px-3.5 py-1.5 rounded-xl cursor-pointer"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    Mở tab Copy Code.gs v1.4.0
+                    Mở tab Copy Code.gs v1.4.1
                   </button>
                 </div>
               )}
@@ -625,6 +625,23 @@ export function SyncModal({
                   🌙 Gửi thử mail 20h tối
                 </button>
               </div>
+
+              <div className="rounded-2xl bg-emerald-50/75 border border-emerald-200 p-4 space-y-2 text-xs text-emerald-950 leading-relaxed">
+                <div className="font-display font-bold text-sm text-emerald-900">
+                  🛡️ Chống rơi vào Thư rác (Spam) bên máy Nhi
+                </div>
+                <ol className="list-decimal list-inside space-y-1.5">
+                  <li>
+                    Mở thư trong mục <strong>Thư rác (Spam)</strong> → bấm <strong>Không phải thư rác (Not spam)</strong> và <strong>Trả lời (Reply)</strong> lại Phúc 1 câu.
+                  </li>
+                  <li>
+                    Lưu <code>pn852007@gmail.com</code> vào <strong>Danh bạ Google (Contacts)</strong> của Nhi.
+                  </li>
+                  <li>
+                    Trên web <code>mail.google.com</code> của Nhi: tạo <strong>Bộ lọc (Filter)</strong> cho <strong>Từ:</strong> <code>pn852007@gmail.com</code> → tích ✅ <strong>“Không bao giờ gửi vào Thư rác”</strong>.
+                  </li>
+                </ol>
+              </div>
             </div>
           )}
 
@@ -693,25 +710,25 @@ export function SyncModal({
             </div>
           )}
 
-          {/* TAB 4: APPS SCRIPT v1.4.0 CODE */}
+          {/* TAB 4: APPS SCRIPT v1.4.1 CODE */}
           {tab === 'script' && (
             <div className="space-y-4">
               <div className="rounded-2xl bg-violet-50/70 border border-violet-200 p-4 space-y-2 text-xs text-rose-950 leading-relaxed">
                 <h3 className="font-display font-bold text-sm text-violet-900">
-                  🚀 Cập nhật Code.gs v1.4.0 (Bật Email 10h sáng &amp; 20h tối)
+                  🚀 Cập nhật Code.gs v1.4.1 (GmailApp chống vào thư rác / Spam)
                 </h3>
                 <ol className="list-decimal list-inside space-y-1.5">
                   <li>
                     Mở Google Sheet <strong>Phúc Nhi</strong> → <strong>Tiện ích mở rộng → Apps Script</strong>.
                   </li>
                   <li>
-                    Bấm <strong>Copy Code.gs v1.4.0</strong> bên dưới → dán thay thế toàn bộ nội dung cũ → <strong>Lưu (Ctrl+S)</strong>.
+                    Bấm <strong>Copy Code.gs v1.4.1</strong> bên dưới → dán thay thế toàn bộ nội dung cũ → <strong>Lưu (Ctrl+S)</strong>.
                   </li>
                   <li>
-                    Chọn hàm <code>setupDatabase</code> → bấm <strong>Chạy (Run)</strong> → cấp thêm quyền <strong>Gmail / MailApp &amp; Triggers</strong> 1 lần (app tự tạo 2 lịch gửi mail <strong>10:00 sáng &amp; 20:00 tối</strong>!).
+                    Chọn hàm <code>setupDatabase</code> → bấm <strong>Chạy (Run)</strong> → cấp thêm quyền <strong>GmailApp (chống thư rác) &amp; Triggers</strong> 1 lần (app giữ lịch gửi mail <strong>10:00 sáng &amp; 20:00 tối</strong>!).
                   </li>
                   <li>
-                    Bấm <strong>Triển khai (Deploy) → Quản lý tùy chọn triển khai → bấm icon bút chì ✏️ → Phiên bản: Phiên bản mới (New version) → Triển khai</strong> (giữ nguyên URL <code>/exec</code> cũ!).
+                    Bấm <strong>Triển khai (Deploy) → Quản lý tùy chọn triển khai</strong> → chọn đúng bản triển khai <code>AKfycbwN-...</code> → bấm icon bút chì ✏️ → <strong>Phiên bản: Phiên bản mới (New version) → Triển khai</strong> (giữ nguyên URL <code>/exec</code> cũ!).
                   </li>
                 </ol>
               </div>
@@ -726,13 +743,13 @@ export function SyncModal({
                   className="cute-btn inline-flex items-center gap-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm cursor-pointer"
                 >
                   {copiedKey === 'script' ? <Check className="w-4 h-4" /> : <ClipboardCopy className="w-4 h-4" />}
-                  {copiedKey === 'script' ? 'Đã copy Code.gs v1.4.0!' : 'Copy Code.gs v1.4.0'}
+                  {copiedKey === 'script' ? 'Đã copy Code.gs v1.4.1!' : 'Copy Code.gs v1.4.1'}
                 </button>
               </div>
 
               <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-900 text-emerald-100 text-[10px] p-3.5 font-mono leading-relaxed">
                 {APPS_SCRIPT_CODE_GS.slice(0, 3200)}
-                {'\n\n// ... (bấm "Copy Code.gs v1.4.0" để lấy đầy đủ 100% file!)'}
+                {'\n\n// ... (bấm "Copy Code.gs v1.4.1" để lấy đầy đủ 100% file!)'}
               </pre>
             </div>
           )}
